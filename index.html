@@ -548,6 +548,7 @@ header.mt-head p{margin-inline:auto}
 .tm-side{grid-column:2;grid-row:3;position:sticky;top:132px;max-height:calc(100vh - 148px);display:flex;flex-direction:column;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 12px}
 .tm-side h2{font-size:20px;font-weight:700;text-align:center}
 .tl-act{display:flex;gap:6px;justify-content:center}
+.tl-msg{margin:6px 0 0;text-align:center}.tl-msg[hidden]{display:none}
 .tl{list-style:none;margin:0;padding:2px;display:flex;flex-direction:column;gap:8px;overflow:auto}
 .tl li{display:flex;flex-direction:column;gap:4px;padding:6px 8px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .tl li:hover{border-color:var(--accent)}
@@ -733,10 +734,12 @@ h1,h2,h3{font-style:italic}
 <aside class="tm-side" aria-labelledby="t-list">
   <h2 id="t-list">I miei team</h2>
   <div class="tl-act">
+    <button type="button" class="btn pri ic" id="tl-save" disabled aria-label="Salva modifiche" title="Salva modifiche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M8 3v5h7V3"/><rect x="8" y="13" width="8" height="6" rx="1"/></svg></button>
     <button type="button" class="btn ic" id="tl-new" aria-label="Nuovo team" title="Nuovo team"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
     <button type="button" class="btn ic" id="tl-dup" aria-label="Duplica questo team" title="Duplica questo team"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg></button>
     <button type="button" class="btn ic warn" id="tl-del" aria-label="Elimina questo team" title="Elimina questo team"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 13h10l1-13"/><path d="M9 7V4h6v3"/></svg></button>
   </div>
+  <p class="st-msg tl-msg" id="tl-msg" role="status" hidden></p>
   <ul class="tl" id="team-list"></ul>
   <div class="bk" aria-labelledby="t-bk">
     <h3 id="t-bk">Backup</h3>
@@ -2476,7 +2479,8 @@ var READY=Promise.all([
   /* avviso sotto la barra di salvataggio; go(keep) salva i team e poi elimina o tiene i matchup */
   function muAsk(aff,go){
     var w=$('mu-warn');
-    if(!w){w=el('div','alert mu-warn');w.id='mu-warn';w.setAttribute('role','alert');$('save').parentNode.insertAdjacentElement('afterend',w)}
+    if(!w){w=el('div','alert mu-warn');w.id='mu-warn';w.setAttribute('role','alert')}
+    (muFrom==='list'?$('tl-msg'):$('save').parentNode).insertAdjacentElement('afterend',w);
     var gone=aff.filter(function(a){return a.gone}).length,chg=aff.length-gone,parts=[];
     if(chg)parts.push(chg+(chg===1?' è di un team con set cambiati':' sono di team con set cambiati'));
     if(gone)parts.push(gone+(gone===1?' è di un team eliminato':' sono di team eliminati'));
@@ -2667,6 +2671,10 @@ var READY=Promise.all([
   function refreshBar(){
     var d=dirty()||!!pasteLink,m=$('save-msg');
     $('save').disabled=!d||saving||store.kind==='wait'||store.kind==='error';$('revert').disabled=!d||saving;
+    /* copia nella colonna «I miei team» (comoda da mobile): stesso stato, testo solo se c'è qualcosa da dire */
+    $('tl-save').disabled=$('save').disabled;
+    var tm=$('tl-msg');tm.hidden=!(d||store.kind==='error');tm.className=store.kind==='error'?'st-msg err':'st-msg dirty';
+    tm.textContent=store.kind==='error'?'Salvataggio non disponibile: ricarica la pagina.':'Modifiche non salvate';
     if(store.kind==='wait'){m.className='st-msg';m.textContent='Collegamento al salvataggio…'}
     else if(store.kind==='error'){m.className='st-msg err';m.textContent='Non riesco a leggere il team salvato: ricarica la pagina prima di salvare.'}
     else if(d){m.className='st-msg dirty';m.textContent='Modifiche non salvate'}
@@ -2731,6 +2739,12 @@ var READY=Promise.all([
       return false;
     });
   }
+  /* «Salva» nella colonna dei team: stesso salvataggio; l'eventuale domanda sui matchup compare lì sotto */
+  var muFrom='';
+  $('tl-save').onclick=function(){
+    muFrom='list';try{$('save').click()}finally{muFrom=''}
+    var m=$('save-msg'),tm=$('tl-msg');if(/\berr\b/.test(m.className)){tm.hidden=false;tm.className='st-msg err';tm.textContent=m.textContent}
+  };
   $('save').onclick=function(){
     if(pasteLink){
       resolvePaste().then(function(ok){if(ok)doSave()});return;
