@@ -1,0 +1,13 @@
+# download grezzi degli script in tools/ (si rigenerano)
+tools/.cache/
+# sito preparato dal workflow
+_site/
+# file di lavoro con Claude (restano solo in locale)
+.claude/
+CLAUDE.md
+test-report.md
+# file di sistema
+Thumbs.db
+desktop.ini
+# dipendenze di build del simulatore (npm install in tools/sim)
+tools/sim/node_modules/

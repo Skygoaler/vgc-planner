@@ -1,0 +1,16 @@
+{
+  "name": "VGC Team Planner",
+  "short_name": "VGC Planner",
+  "description": "Pianificatore di team VGC per Pokémon Champions, Reg M-D: meta, editor del team e minacce.",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f9",
+  "theme_color": "#1a8fe6",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

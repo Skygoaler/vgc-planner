@@ -1,0 +1,1705 @@
+/* VGC Team Planner - heuristic battle AI for the Pokemon Showdown simulator (tools/sim/showdown-sim.js).
+ * Doubles, Pokemon Champions. Plain browser JavaScript, no dependencies; exposes window.VGCAI.
+ *
+ * Every turn each side:
+ *   1. estimates the damage of every move on every target with the simulator's own formula
+ *      (average roll, no crit; items, abilities, weather, terrain, boosts included);
+ *   2. scores each action (damage, KO, accuracy, turn order, threat on itself, support moves);
+ *   3. scores the pairs of actions of its two Pokemon (no wasted double KO) and samples one
+ *      with a softmax: strong choices are likely, not certain, so many games differ.
+ * Team preview: picks 4 of 6 by matchup against the 6 opponents and by the team's game plan (weather and its users,
+ * Trick Room, Tailwind, Aurora Veil, perish trap), then the lead pair that starts the plan.
+ * Mega Evolution is a choice, not automatic: the base form's ability can be worth more than the Mega (Raichu with
+ * Lightning Rod beside its rain partners). Team preview may bring a Mega Stone holder to stay in its base form; in
+ * battle the AI compares the two forms every turn (megaSlot), and the search also plays the other Mega options.
+ * The AI reads only what the player could know with open team sheets: sets of both teams,
+ * HP, boosts, field. It never reads the opponent's choice for the current turn.
+ */
+(function (g) {
+  'use strict';
+
+  // ---------- small helpers ----------
+  function rngFrom(seed) { // mulberry32
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function softmaxPick(items, score, temp, rnd) {
+    if (!items.length) return null;
+    const best = Math.max(...items.map(score));
+    const w = items.map(x => Math.exp((score(x) - best) / temp));
+    let r = rnd() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < items.length; i++) { r -= w[i]; if (r <= 0) return items[i]; }
+    return items[items.length - 1];
+  }
+  const alive = p => p && !p.fainted && p.hp > 0;
+
+  const ABILITY_IMMUNE = {
+    flashfire: ['Fire'], wellbakedbody: ['Fire'],
+    waterabsorb: ['Water'], stormdrain: ['Water'], dryskin: ['Water'],
+    voltabsorb: ['Electric'], lightningrod: ['Electric'], motordrive: ['Electric'],
+    sapsipper: ['Grass'], eartheater: ['Ground'],
+  };
+  const REDIRECT = { lightningrod: 'Electric', stormdrain: 'Water' };
+  const PROTECT = new Set(['protect', 'detect', 'spikyshield', 'kingsshield', 'banefulbunker', 'obstruct', 'silktrap', 'burningbulwark']);
+  const REDIRECT_MOVES = new Set(['followme', 'ragepowder', 'spotlight']);
+  const SINGLE_TARGET = new Set(['normal', 'any', 'adjacentFoe', 'randomNormal']);
+
+  // ---------- damage estimate with the simulator formula, without side effects ----------
+  // Everything getDamage may touch (resist berries call eatItem, abilities set flags...).
+  const FLAGS = ['item', 'lastItem', 'usedItemThisTurn', 'ateBerry', 'itemKnockedOff', 'hp', 'status', 'ability', 'lastDamage',
+    'statsRaisedThisTurn', 'statsLoweredThisTurn', 'hurtThisTurn', 'timesAttacked', 'fainted', 'faintQueued'];
+  const OBJS = ['itemState', 'abilityState', 'statusState', 'boosts', 'volatiles'];
+  function snapshot(p) {
+    const s = {};
+    for (const k of FLAGS) s[k] = p[k];
+    for (const k of OBJS) s[k] = p[k]; // keep the same object...
+    s.copies = OBJS.map(k => Object.assign({}, p[k])); // ...and its contents
+    return s;
+  }
+  function restore(p, s) {
+    for (const k of FLAGS) p[k] = s[k];
+    OBJS.forEach((k, i) => { const o = s[k]; for (const x of Object.keys(o)) delete o[x]; Object.assign(o, s.copies[i]); p[k] = o; });
+  }
+
+  function hitsOf(move, src) {
+    if (Array.isArray(move.multihit)) return src.hasAbility('skilllink') ? move.multihit[1] : (move.multihit[0] === 2 && move.multihit[1] === 5 ? 3.1 : (move.multihit[0] + move.multihit[1]) / 2);
+    return move.multihit || 1;
+  }
+
+  // Average damage (HP) of moveId from src to tgt; 0 if immune. spread: the move hits more than one Pokemon.
+  // Cache of estimates used by the search: battle.__sig (set by evaluate) plus monSig of attacker and target describe
+  // everything getDamage can read (weather, terrain, field and side conditions, the species and ability of every
+  // active Pokemon; species, ability, item, status, boosts, volatiles and full HP of the two Pokemon), so the same key
+  // gives the same damage in every copy of the battle.
+  const ECACHE = new Map();
+  let ecacheOwner = null;
+  function ownCache(battle) { if (ecacheOwner !== battle) { ECACHE.clear(); WXDMG.clear(); ecacheOwner = battle; } }
+  function fieldSig(b) {
+    const f = b.field;
+    let s = f.weather + '/' + f.terrain + '/' + Object.keys(f.pseudoWeather).join(',');
+    for (const side of b.sides) {
+      s += '#' + Object.keys(side.sideConditions).join(',');
+      // partners matter only through their species and ability (Friend Guard, Power Spot, Ruin abilities...)
+      for (const p of side.active) s += ';' + (alive(p) ? p.species.id + ',' + p.ability : '-');
+    }
+    return s;
+  }
+  function monSig(p) {
+    const bo = p.boosts;
+    return p.side.n + '' + p.position + p.species.id + ',' + p.ability + ',' + p.item + ',' + p.status + ',' + (p.hp === p.maxhp ? 'F' : '') + ','
+      + bo.atk + bo.def + bo.spa + bo.spd + bo.spe + bo.accuracy + bo.evasion + ',' + Object.keys(p.volatiles).join('.');
+  }
+  function estimate(battle, src, tgt, moveId, spread) {
+    if (battle.__sig === undefined) return estimateRaw(battle, src, tgt, moveId, spread);
+    const dexMove = battle.dex.moves.get(moveId);
+    const key = battle.__sig + '|' + monSig(src) + '>' + monSig(tgt) + '|' + moveId + (spread ? 's' : '') + (dexMove.basePowerCallback ? src.hp + ',' + tgt.hp : '');
+    let v = ECACHE.get(key);
+    if (v === undefined) {
+      v = estimateRaw(battle, src, tgt, moveId, spread);
+      if (ECACHE.size > 60000) ECACHE.clear();
+      ECACHE.set(key, v);
+    }
+    return v;
+  }
+  function estimateRaw(battle, src, tgt, moveId, spread) {
+    const dexMove = battle.dex.moves.get(moveId);
+    if (!dexMove.exists || dexMove.category === 'Status') return 0;
+    const saveS = snapshot(src), saveT = snapshot(tgt);
+    const form = src.species.baseSpecies === 'Aegislash' ? saveForm(src) : null; // Stance Change changes form in ModifyMove
+    const logLen = battle.log.length;
+    const prng = battle.prng, am = battle.activeMove, ap = battle.activePokemon, at = battle.activeTarget, eo = battle.effectOrder;
+    const tAb = tgt.ability, tFull = tgt.hp === tgt.maxhp, tItem = tgt.item;
+    let dmg = 0, hits = 1;
+    try {
+      battle.prng = new battle.prng.constructor([1, 2, 3, 4]);
+      battle.randomizer = d => battle.trunc(battle.trunc(d * 92) / 100); // average roll (85..100)
+      let move = battle.dex.getActiveMove(moveId);
+      move.willCrit = false;
+      battle.activeMove = move; battle.activePokemon = src; battle.activeTarget = tgt;
+      // what the engine does before a move hits (useMoveInner): the move's own type and power changes (Weather Ball,
+      // Terrain Pulse...), then those of abilities and items (Pixilate / Aerilate / Refrigerate / Dragonize, Liquid
+      // Voice, Normalize; Mold Breaker ignoring the target's ability, Infiltrator through screens, Skill Link...)
+      battle.singleEvent('ModifyType', move, null, src, tgt, move, move);
+      battle.singleEvent('ModifyMove', move, null, src, tgt, move, move);
+      let r = battle.runEvent('ModifyType', src, tgt, move, move); if (r && typeof r === 'object') move = r;
+      r = battle.runEvent('ModifyMove', src, tgt, move, move); if (r && typeof r === 'object') move = r;
+      move.spreadHit = !!spread;
+      move.hit = 1;
+      battle.activeMove = move;
+      // ability immunities that act in TryHit (not in getDamage), unless the move ignores abilities (Mold Breaker)
+      const ign = move.ignoreAbility;
+      if (!ign && ((ABILITY_IMMUNE[tAb] && ABILITY_IMMUNE[tAb].includes(move.type)) || (tAb === 'soundproof' && move.flags.sound)
+        || (tAb === 'bulletproof' && move.flags.bullet) || (tAb === 'windrider' && move.flags.wind))) {
+        dmg = 0;
+      } else {
+        const d = battle.actions.getDamage(src, tgt, move, true);
+        hits = hitsOf(move, src);
+        dmg = typeof d === 'number' ? d * hits : 0;
+        // a move that charges for a turn (Electro Shot without rain, Solar Beam without sun...) hits every other turn
+        if (dexMove.flags.charge && !chargesNow(battle, src, dexMove)) dmg *= 0.5;
+        // Focus Sash / Sturdy at full HP: a single hit leaves 1 HP (a second hit or the end of turn then KOs)
+        if (dmg >= tgt.hp && tFull && hits <= 1 && ((tItem === 'focussash' && tAb !== 'klutz') || (tAb === 'sturdy' && !ign))) dmg = tgt.hp - 1;
+      }
+    } catch (e) {
+      dmg = 0;
+    } finally {
+      delete battle.randomizer;
+      battle.prng = prng; battle.activeMove = am; battle.activePokemon = ap; battle.activeTarget = at; battle.effectOrder = eo;
+      restore(src, saveS); restore(tgt, saveT);
+      if (form) restoreForm(src, form);
+      battle.log.length = logLen;
+    }
+    return dmg;
+  }
+  // Form of a Pokemon (species, types, stats...), to put back after a hypothetical change (Stance Change, Mega).
+  function saveForm(p) {
+    return { species: p.species, types: p.types, addedType: p.addedType, apparentType: p.apparentType, knownType: p.knownType,
+      weighthg: p.weighthg, baseStoredStats: p.baseStoredStats, storedStats: Object.assign({}, p.storedStats), speed: p.speed, ability: p.ability,
+      details: p.details, baseAbility: p.baseAbility };
+  }
+  function restoreForm(p, s) {
+    p.species = s.species; p.types = s.types; p.addedType = s.addedType; p.apparentType = s.apparentType; p.knownType = s.knownType;
+    p.weighthg = s.weighthg; p.baseStoredStats = s.baseStoredStats; Object.assign(p.storedStats, s.storedStats); p.speed = s.speed; p.ability = s.ability;
+    p.details = s.details; p.baseAbility = s.baseAbility;
+  }
+
+  function chargesNow(battle, src, m) {
+    if (src.volatiles.twoturnmove || src.item === 'powerherb') return true;
+    const w = battle.field.effectiveWeather();
+    if ((m.id === 'solarbeam' || m.id === 'solarblade') && (w === 'sunnyday' || w === 'desolateland')) return true;
+    if (m.id === 'electroshot' && (w === 'raindance' || w === 'primordialsea')) return true;
+    return false;
+  }
+
+  function moveType(battle, src, dexMove) {
+    let type = dexMove.type;
+    const ab = src.ability;
+    if (type === 'Normal') {
+      if (ab === 'pixilate') type = 'Fairy'; else if (ab === 'aerilate') type = 'Flying';
+      else if (ab === 'refrigerate') type = 'Ice'; else if (ab === 'galvanize') type = 'Electric'; else if (ab === 'dragonize') type = 'Dragon';
+    }
+    if (ab === 'liquidvoice' && dexMove.flags.sound) type = 'Water';
+    if (ab === 'normalize') type = 'Normal';
+    if (dexMove.id === 'weatherball') {
+      const w = battle.field.effectiveWeather();
+      if (w === 'sunnyday' || w === 'desolateland') type = 'Fire';
+      else if (w === 'raindance' || w === 'primordialsea') type = 'Water';
+      else if (w === 'sandstorm') type = 'Rock'; else if (w === 'snowscape' || w === 'hail') type = 'Ice';
+    }
+    if (dexMove.id === 'ragingbull' || dexMove.id === 'ivycudgel') type = dexMove.type;
+    return type;
+  }
+
+  function accuracyOf(battle, src, tgt, dexMove) {
+    if (dexMove.accuracy === true) return 1;
+    if (src.hasAbility('noguard') || (tgt && tgt.hasAbility('noguard'))) return 1;
+    let acc = dexMove.accuracy / 100;
+    const w = battle.field.effectiveWeather();
+    if ((dexMove.id === 'thunder' || dexMove.id === 'hurricane') && w === 'raindance') acc = 1;
+    if ((dexMove.id === 'thunder' || dexMove.id === 'hurricane') && w === 'sunnyday') acc = 0.5;
+    if (dexMove.id === 'blizzard' && (w === 'snowscape' || w === 'hail')) acc = 1;
+    if (src.hasAbility('compoundeyes')) acc = Math.min(1, acc * 1.3);
+    // accuracy of the user and evasion of the target, -6..+6 (Showdown table: +1 = 4/3, -1 = 3/4...); Keen Eye /
+    // Mind's Eye / Illuminate ignore the target's evasion boosts, Unaware on either side ignores the other's; OHKO moves none
+    if (!dexMove.ohko) {
+      const ign = p => p && p.hasAbility('unaware');
+      let a = ign(tgt) ? 0 : src.boosts.accuracy || 0;
+      let e = !tgt || ign(src) ? 0 : tgt.boosts.evasion || 0;
+      if (e > 0 && src.hasAbility(['keeneye', 'mindseye', 'illuminate'])) e = 0;
+      const st = Math.max(-6, Math.min(6, a - e));
+      if (st) acc = Math.min(1, acc * (st > 0 ? (3 + st) / 3 : 3 / (3 - st)));
+    }
+    return acc;
+  }
+
+  function priorityOf(battle, p, dexMove) {
+    let pr = dexMove.priority || 0;
+    if (dexMove.category === 'Status' && p.hasAbility('prankster')) pr += 1;
+    if (dexMove.type === 'Flying' && p.hasAbility('galewings') && p.hp === p.maxhp) pr += 1;
+    if (dexMove.flags && dexMove.flags.heal && p.hasAbility('triage')) pr += 3;
+    if (dexMove.id === 'grassyglide' && battle.field.isTerrain('grassyterrain') && p.isGrounded()) pr += 1;
+    return pr;
+  }
+  // Speed with every modifier (Tailwind, Swift Swim, Choice Scarf, paralysis...). getStat runs the ModifySpe event,
+  // whose speedSort shuffles tied handlers with the battle's PRNG: a spare PRNG keeps the real one untouched.
+  const SPARE_PRNG = new WeakMap();
+  function speedOf(p) {
+    const b = p.battle, prng = b.prng;
+    let spare = SPARE_PRNG.get(b);
+    if (!spare) { spare = new prng.constructor([5, 6, 7, 8]); SPARE_PRNG.set(b, spare); }
+    try { b.prng = spare; return p.getStat('spe', false, false); } catch (e) { return p.storedStats.spe; } finally { b.prng = prng; }
+  }
+  // true if a acts before b with the given priorities
+  function actsFirst(battle, a, prA, b, prB) {
+    if (prA !== prB) return prA > prB;
+    const tr = !!battle.field.pseudoWeather.trickroom;
+    const sa = speedOf(a), sb = speedOf(b);
+    return tr ? sa < sb : sa > sb;
+  }
+
+  // ---------- threat model ----------
+  // Best average damage that foe can do to p (single-target assumption), with the move id.
+  function bestHit(battle, foe, p) {
+    let best = { dmg: 0, id: null, pr: 0 };
+    for (const slot of foe.moveSlots) {
+      const m = battle.dex.moves.get(slot.id);
+      if (m.category === 'Status' || slot.pp <= 0) continue;
+      if (m.id === 'fakeout' && foe.activeMoveActions > 0) continue;
+      let d = estimate(battle, foe, p, m.id, isSpread(m, battle, foe) && battle.gameType === 'doubles');
+      d *= accuracyOf(battle, foe, p, m);
+      if (blockedByTerrain(battle, foe, p, m)) d = 0;
+      if (d > 0 && redirector(battle, foe, p, m)) d = 0; // pulled by Lightning Rod / Storm Drain on the field
+      if (d > best.dmg) best = { dmg: d, id: m.id, pr: priorityOf(battle, foe, m) };
+    }
+    return best;
+  }
+  // Spread move: hits both foes (and the partner for allAdjacent). Expanding Force too, from a grounded user in Psychic Terrain.
+  function isSpread(m, battle, src) {
+    return m.target === 'allAdjacentFoes' || m.target === 'allAdjacent'
+      || (!!battle && m.id === 'expandingforce' && battle.field.isTerrain('psychicterrain') && src.isGrounded());
+  }
+  function blockedByTerrain(battle, src, tgt, m) {
+    return battle.field.isTerrain('psychicterrain') && tgt.isGrounded() && !tgt.isAlly(src) && priorityOf(battle, src, m) > 0;
+  }
+  // The Pokemon on the field (not src, not tgt) whose Lightning Rod / Storm Drain pulls src's single-target move m
+  // aimed at tgt, or null. Partners redirect too: a Lightning Rod beside the attacker pulls its own partner's move.
+  const NO_REDIRECT_AB = ['moldbreaker', 'teravolt', 'turboblaze', 'stalwart', 'propellertail'];
+  function redirector(battle, src, tgt, m) {
+    if (!SINGLE_TARGET.has(m.target) || !tgt.isActive || m.id === 'snipeshot') return null;
+    let type = null;
+    for (const side of battle.sides) for (const q of side.active) {
+      if (!alive(q) || q === src || q === tgt || !REDIRECT[q.ability]) continue;
+      if (type === null) { if (src.hasAbility(NO_REDIRECT_AB)) return null; type = moveType(battle, src, m); }
+      if (REDIRECT[q.ability] === type) return q;
+    }
+    return null;
+  }
+  // Expected damage on p this turn from the active foes (the most dangerous foe fully, the other at half).
+  function threatOn(battle, p, foes) {
+    const hits = foes.filter(alive).map(f => bestHit(battle, f, p)).sort((a, b) => b.dmg - a.dmg);
+    if (!hits.length) return { dmg: 0, first: null };
+    return { dmg: hits[0].dmg + (hits[1] ? hits[1].dmg * 0.5 : 0), top: hits[0] };
+  }
+
+  // ---------- scoring of one action ----------
+  // ctx: {battle, side, me, ally, foes, threat(map), turn}
+  function targetsOf(ctx, m, targetLoc) {
+    const { me, ally, foes } = ctx;
+    if (m.target === 'allAdjacentFoes' || (targetLoc > 0 && isSpread(m, ctx.battle, me))) return foes.filter(alive);
+    if (m.target === 'allAdjacent') return foes.filter(alive).concat(alive(ally) ? [ally] : []);
+    if (SINGLE_TARGET.has(m.target)) {
+      if (targetLoc > 0) { const t = foes[targetLoc - 1]; return alive(t) ? [t] : foes.filter(alive).slice(0, 1); }
+      if (targetLoc < 0) return alive(ally) ? [ally] : [];
+    }
+    return [];
+  }
+
+  function scoreDamaging(ctx, m, targetLoc) {
+    const { battle, me, foes } = ctx;
+    let targets = targetsOf(ctx, m, targetLoc);
+    const type = moveType(battle, me, m);
+    // Lightning Rod / Storm Drain pull single-target moves of their type. A foe that can still Mega Evolve into a
+    // form without that ability may lose it this turn (Mega Evolution comes first): the move then keeps half its value.
+    let pulledIfBase = false;
+    if (targets.length === 1 && SINGLE_TARGET.has(m.target) && m.id !== 'snipeshot' && !me.hasAbility(NO_REDIRECT_AB)) {
+      for (const p of foes.concat([ctx.ally])) {
+        if (!alive(p) || p === targets[0] || REDIRECT[p.ability] !== type) continue;
+        const mg = foes.includes(p) ? megaOf(battle, p) : null;
+        if (mg && REDIRECT[toId(mg.abilities[0])] !== type) pulledIfBase = true;
+        else return { score: -10, kills: [] };
+      }
+    }
+    const spread = targets.length > 1;
+    let score = 0; const kills = []; const dealt = [];
+    for (const t of targets) {
+      let d = estimate(battle, me, t, m.id, spread);
+      if (blockedByTerrain(battle, me, t, m)) d = 0;
+      const acc = accuracyOf(battle, me, t, m);
+      const frac = Math.min(1, d / Math.max(1, t.hp));
+      let v = frac * 100 * (t.hp / t.maxhp > 0 ? 1 : 0);
+      if (d >= t.hp) { v += 55; kills.push(t); }
+      v += frac * 20 * (1 - t.hp / t.maxhp > 0 ? 0 : 0);
+      v *= acc;
+      if (t.isAlly(me)) v = -1.3 * v; // hitting the partner
+      score += v;
+      dealt.push({ t, d: d * acc });
+    }
+    // recoil / Life Orb / self drops: small penalty
+    if (m.recoil || m.id === 'woodhammer' || m.id === 'bravebird' || m.id === 'flareblitz') score -= 6;
+    if (m.self && m.self.boosts) { const s = m.self.boosts; score -= 3 * (-(s.spa || 0) - (s.atk || 0) - (s.def || 0) - (s.spd || 0)); }
+    // I may faint before moving
+    const myPr = priorityOf(battle, me, m);
+    const th = ctx.threat.get(me);
+    if (th && th.top && th.dmg >= me.hp) {
+      const danger = foes.filter(alive).some(f => {
+        const h = bestHit(battle, f, me);
+        return h.dmg >= me.hp * 0.9 && actsFirst(battle, f, h.pr, me, myPr);
+      });
+      if (danger) score *= 0.45;
+    }
+    if (pulledIfBase) { score *= 0.5; for (const x of dealt) x.d *= 0.5; }
+    else if (score > -5) score += dropValue(ctx, m, targets, kills) + pivotValue(ctx, m, myPr);
+    return { score, kills, dealt, pib: pulledIfBase };
+  }
+
+  // A sure stat drop on the targets (Icy Wind, Electroweb, Rock Tomb, Bulldoze, Snarl, Breaking Swipe...): Speed by
+  // the speed match-ups with my active Pokemon it turns (none under Trick Room), Attack / Sp. Atk by how much the
+  // target hurts my side with that category. Blocked by Covert Cloak, Shield Dust, Sheer Force on the user, Clear
+  // Body and similar; Defiant / Competitive punish it.
+  const DROP_BLOCK_AB = ['clearbody', 'whitesmoke', 'fullmetalbody', 'mirrorarmor', 'shielddust'];
+  function dropValue(ctx, m, targets, kills) {
+    const sec = m.secondary;
+    if (!sec || sec.chance !== 100 || !sec.boosts || ctx.me.hasAbility('sheerforce')) return 0;
+    const { battle } = ctx;
+    const mine = ctx.mine.filter(alive);
+    let v = 0;
+    for (const t of targets) {
+      if (kills.includes(t) || t.isAlly(ctx.me) || t.item === 'covertcloak') continue;
+      if (t.hasAbility(DROP_BLOCK_AB) && !ctx.me.hasAbility(['moldbreaker', 'teravolt', 'turboblaze'])) continue;
+      if (t.hasAbility(['defiant', 'competitive'])) { v -= 12; continue; }
+      if (t.volatiles.substitute) continue;
+      const acc = accuracyOf(battle, ctx.me, t, m);
+      const b = sec.boosts;
+      if (b.spe && t.boosts.spe > -6 && !battle.field.pseudoWeather.trickroom) {
+        const ts = speedOf(t), k = 2 / (2 - b.spe);
+        v += acc * 9 * mine.filter(p => ts > speedOf(p) && ts * k < speedOf(p)).length;
+      }
+      for (const [stat, cat] of [['atk', 'Physical'], ['spa', 'Special']]) {
+        if (!b[stat] || t.boosts[stat] <= -6) continue;
+        let hurt = 0;
+        for (const p of mine) {
+          const h = bestHit(battle, t, p);
+          if (h.id && battle.dex.moves.get(h.id).category === cat) hurt = Math.max(hurt, Math.min(1, h.dmg / Math.max(1, p.hp)));
+        }
+        v += acc * 12 * hurt;
+      }
+    }
+    return v;
+  }
+  // U-turn / Volt Switch / Flip Turn: the user leaves after hitting. Worth what the best Pokemon on the bench gains
+  // over the user in this match-up, a little more if the user is in danger and moves first.
+  const PIVOT = new Set(['uturn', 'voltswitch', 'flipturn']);
+  function pivotValue(ctx, m, myPr) {
+    if (!PIVOT.has(m.id) || !ctx.bench.length) return 0;
+    const { battle, me } = ctx;
+    const foes = ctx.foes.filter(alive);
+    if (!foes.length) return 0;
+    const here = matchup(battle, me, foes) * 40;
+    let best = -1e9;
+    for (const p of ctx.bench) best = Math.max(best, matchup(battle, p, foes) * 40 + switchInValue(battle, p, foes));
+    let v = Math.max(0, best - here) * 0.4;
+    const th = ctx.threat.get(me);
+    if (th && th.dmg >= me.hp * 0.8 && foes.every(f => actsFirst(battle, me, myPr, f, bestHit(battle, f, me).pr))) v += 10;
+    return Math.min(30, v);
+  }
+
+  function scoreStatus(ctx, m, targetLoc) {
+    const { battle, side, me, ally, foes } = ctx;
+    const th = ctx.threat.get(me) || { dmg: 0 };
+    const hpFrac = me.hp / me.maxhp;
+    const threatened = th.dmg / Math.max(1, me.hp);
+    const id = m.id;
+    if (PROTECT.has(id)) {
+      if (me.volatiles.stall) return { score: 2 };
+      let v = threatened >= 1 ? 55 : threatened >= 0.6 ? 30 : 8;
+      if (ctx.turn <= 1) v -= 5;
+      return { score: v + stallValue(ctx) };
+    }
+    if (id === 'wideguard' || id === 'quickguard') return { score: guardValue(ctx, id === 'wideguard') };
+    if (id === 'reflect' || id === 'lightscreen' || id === 'auroraveil') return { score: screenValue(ctx, id) };
+    if (id === 'haze') return { score: hazeValue(ctx) };
+    if (id === 'trick' || id === 'switcheroo') return { score: trickValue(ctx, foes[targetLoc - 1]) };
+    if (id === 'coaching') return { score: coachingValue(ctx) };
+    if (id === 'taunt') return { score: tauntValue(ctx, foes[targetLoc - 1], m) };
+    if (id === 'yawn') {
+      const t = foes[targetLoc - 1];
+      if (!alive(t) || statusBlocked(battle, me, t, m)) return { score: -10 };
+      // it falls asleep at the end of next turn unless it switches out: a strong foe is worth more
+      const hit = Math.max(0, ...ctx.mine.filter(alive).map(p => Math.min(1, bestHit(battle, t, p).dmg / Math.max(1, p.hp))));
+      return { score: 10 + 14 * hit };
+    }
+    if (id === 'fakeout') return { score: 0 }; // damaging, handled with a bonus
+    if (id === 'tailwind') {
+      if (side.sideConditions.tailwind) return { score: -40 };
+      const mine = [me, ally].filter(alive), theirs = foes.filter(alive);
+      let gain = 0;
+      for (const a of mine) for (const f of theirs) if (speedOf(f) > speedOf(a) && speedOf(f) < 2 * speedOf(a)) gain++;
+      if (battle.field.pseudoWeather.trickroom) return { score: -20 };
+      return { score: 12 + 11 * gain - (threatened >= 1 ? 15 : 0) };
+    }
+    if (id === 'trickroom') {
+      const mine = [me, ally].filter(alive), theirs = foes.filter(alive);
+      const avg = a => a.reduce((s, p) => s + speedOf(p), 0) / Math.max(1, a.length);
+      if (battle.field.pseudoWeather.trickroom) return { score: avg(mine) > avg(theirs) ? 20 : -40 };
+      return { score: avg(mine) < avg(theirs) * 0.85 ? 50 : -15 };
+    }
+    if (id === 'helpinghand') {
+      if (!alive(ally)) return { score: -10 };
+      let best = 0;
+      for (const slot of ally.moveSlots) {
+        const am = battle.dex.moves.get(slot.id); if (am.category === 'Status') continue;
+        for (const f of foes.filter(alive)) best = Math.max(best, Math.min(1, estimate(battle, ally, f, am.id, isSpread(am, battle, ally)) / f.hp) * 100);
+      }
+      return { score: best * 0.3 + 4 };
+    }
+    if (REDIRECT_MOVES.has(id)) {
+      if (!alive(ally)) return { score: -10 };
+      const tha = ctx.threat.get(ally) || { dmg: 0 };
+      const allyDanger = tha.dmg / Math.max(1, ally.hp);
+      return { score: allyDanger >= 1 ? (threatened < 1 ? 45 : 15) : allyDanger > 0.5 ? 18 : 4 };
+    }
+    if (id === 'encore') {
+      const t = foes[targetLoc - 1];
+      if (!alive(t) || !t.lastMove) return { score: 0 };
+      const lm = battle.dex.moves.get(t.lastMove.id);
+      return { score: lm.category === 'Status' ? (PROTECT.has(lm.id) ? 30 : 38) : 5 };
+    }
+    if (id === 'substitute') return { score: hpFrac > 0.5 && threatened < 0.5 && !me.volatiles.substitute ? 18 : -5 };
+    if (id === 'partingshot') return { score: 15 };
+    if (m.boosts && m.target === 'self' || (m.self && m.self.boosts && m.category === 'Status')) {
+      const b = m.boosts || m.self.boosts;
+      const total = Object.values(b).reduce((s, x) => s + x, 0);
+      const cur = Math.max(me.boosts.atk, me.boosts.spa);
+      if (threatened >= 0.8 || cur >= 2) return { score: 2 };
+      return { score: 10 + 9 * total };
+    }
+    if (m.weather && WX_AB[m.weather]) {
+      // the team's weather: worth a turn when its Pokemon profit (and the foes' weather goes away)
+      if (battle.field.weather === m.weather) return { score: (battle.field.weatherState.duration || 8) <= 1 ? 8 : -30 };
+      const d = weatherSwing(battle, side, m.weather);
+      return { score: Math.max(-20, Math.min(55, 4 + 16 * d - (threatened >= 1 ? 12 : 0))) };
+    }
+    if (m.weather || m.terrain || m.pseudoWeather) return { score: 10 };
+    if (m.status || m.volatileStatus) {
+      const t = foes[targetLoc - 1];
+      if (alive(t) && (m.status || m.volatileStatus === 'yawn') && statusBlocked(battle, me, t, m)) return { score: -10 };
+      if (alive(t) && m.status) return { score: statusValue(battle, ctx, t, m.status) };
+      return { score: 6 };
+    }
+    if (m.heal || m.flags.heal) return { score: hpFrac < 0.5 ? 30 : 0 };
+    return { score: 5 };
+  }
+
+  // Protect also buys a turn, and the end of the turn still comes (residualOf). A foe that the end of the turn knocks
+  // out (sand, poison, burn, Salt Cure, Leech Seed) spends its last attack on my Protect: worth its threat to me.
+  // Other end-of-turn damage on the foes counts a little (bad poison grows); mine counts against, and Protect is
+  // worthless if the end of the turn knocks me out anyway. A turn of the foes' Tailwind, Trick Room or weather runs
+  // out; one of mine is wasted.
+  function stallValue(ctx) {
+    const { battle, side, me } = ctx;
+    const foes = ctx.foes.filter(alive);
+    const r = residualOf(battle, me);
+    if (r < 0 && -r >= me.hp) return -40;
+    let v = r < 0 ? -12 * -r / me.hp : 0;
+    for (const f of foes) {
+      const d = -residualOf(battle, f);
+      if (d <= 0) continue;
+      if (d >= f.hp) v += 5 + 25 * Math.min(1, bestHit(battle, f, me).dmg / Math.max(1, me.hp));
+      else v += 15 * d / f.hp;
+    }
+    if (side.foe.sideConditions.tailwind) v += 6;
+    if (side.sideConditions.tailwind) v -= 6;
+    if (battle.field.pseudoWeather.trickroom && foes.length) {
+      const avg = l => l.reduce((t, p) => t + speedOf(p), 0) / Math.max(1, l.length);
+      v += avg(ctx.mine.filter(alive)) > avg(foes) ? 6 : -6; // Trick Room helps the slower side
+    }
+    const W = battle.field.weather;
+    if (W && WX_AB[W] && foes.length) {
+      const mine = side.pokemon.filter(alive), theirs = side.foe.pokemon.filter(alive);
+      const sum = (l, o) => l.reduce((t, p) => t + wxValue(battle, p, W, o) * (p.isActive ? 1 : 0.6), 0);
+      v += 4 * Math.max(-2, Math.min(2, sum(theirs, mine) - sum(mine, theirs)));
+    }
+    return v;
+  }
+
+  // Wide Guard (wide) / Quick Guard: what they stop this turn, on the same scale as Protect. For each foe on the field
+  // its best spread attack (Wide Guard) or attack with raised priority (Quick Guard: Fake Out on its first turn,
+  // Sucker Punch, Extreme Speed, Grassy Glide in Grassy Terrain...) on both my active Pokemon, as a fraction of their
+  // HP plus a KO bonus; the most dangerous foe fully, the other at half. They share the Protect counter.
+  function guardValue(ctx, wide) {
+    const { battle, me, foes } = ctx;
+    if (me.volatiles.stall) return 1;
+    const mine = ctx.mine.filter(alive);
+    const per = [];
+    for (const f of foes.filter(alive)) {
+      let best = 0;
+      for (const s of f.moveSlots) {
+        const m = battle.dex.moves.get(s.id);
+        if (m.category === 'Status' || s.pp <= 0) continue;
+        if (wide ? !isSpread(m, battle, f) : priorityOf(battle, f, m) <= 0) continue;
+        const first = m.id === 'fakeout';
+        if (first && f.activeMoveActions > 0) continue;
+        let v = 0;
+        for (const p of mine) {
+          if (blockedByTerrain(battle, f, p, m)) continue;
+          const d = estimate(battle, f, p, m.id, wide && battle.gameType === 'doubles') * accuracyOf(battle, f, p, m);
+          const frac = Math.min(1, d / Math.max(1, p.hp));
+          let x = frac * 40 + (d >= p.hp ? 20 : 0);
+          if (first) x += 14; // the flinch
+          if (!wide) x = Math.max(v, x) - v; // a priority attack hits one target: count the best one
+          v += x;
+        }
+        best = Math.max(best, v);
+      }
+      if (best > 0) per.push(best);
+    }
+    per.sort((a, b) => b - a);
+    if (!per.length) return -6;
+    return Math.min(70, 0.75 * per[0] + 0.35 * (per[1] || 0));
+  }
+
+  // Reflect / Light Screen / Aurora Veil: the damage they would take off my two active Pokemon. For each foe on the
+  // field its best hit of the categories the screen covers on each of them (fraction of HP); a screen lasts 5 turns
+  // (8 with Light Clay) and in doubles cuts about a third. Fails: the screen is already up, Aurora Veil without snow.
+  function screenValue(ctx, id) {
+    const { battle, side, me, foes } = ctx;
+    const sc = side.sideConditions;
+    if (sc[id] || (id !== 'auroraveil' && sc.auroraveil)) return -30;
+    const w = battle.field.effectiveWeather();
+    if (id === 'auroraveil' && w !== 'snowscape' && w !== 'hail') return -30;
+    const cats = id === 'reflect' ? ['Physical'] : id === 'lightscreen' ? ['Special'] : ['Physical', 'Special'];
+    const covered = id === 'reflect' ? sc.lightscreen : id === 'lightscreen' ? sc.reflect : null;
+    let total = 0;
+    const mine = ctx.mine.filter(alive);
+    for (const f of foes.filter(alive)) {
+      for (const p of mine) {
+        let best = 0, any = 0;
+        for (const s of f.moveSlots) {
+          const m = battle.dex.moves.get(s.id);
+          if (m.category === 'Status' || s.pp <= 0) continue;
+          const d = Math.min(1, estimate(battle, f, p, m.id, isSpread(m, battle, f) && battle.gameType === 'doubles') * accuracyOf(battle, f, p, m) / Math.max(1, p.hp));
+          any = Math.max(any, d);
+          if (cats.includes(m.category)) best = Math.max(best, d);
+        }
+        // only the hits the foe would choose: a covered category that is far from its best counts less
+        total += best >= any * 0.8 ? best : best * 0.5;
+      }
+    }
+    if (covered) total *= 0.8;
+    let v = 6 + 24 * total * (me.item === 'lightclay' ? 1.3 : 1);
+    const th = ctx.threat.get(me);
+    if (th && th.dmg >= me.hp && priorityOf(battle, me, battle.dex.moves.get(id)) <= 0) v -= 15;
+    return Math.max(0, Math.min(60, v));
+  }
+
+  // Haze: clears every stat change. Worth it against the foes' boosts (or several drops of mine, Intimidate twice...),
+  // minus my own boosts and the foes' drops it would lose; drops count half.
+  const HAZE_W = { atk: 1, spa: 1, spe: 0.9, def: 0.6, spd: 0.6, accuracy: 0.5, evasion: 0.7 };
+  function hazeValue(ctx) {
+    const sum = (l, sign) => l.filter(alive).reduce((t, p) => t + Object.keys(HAZE_W).reduce((u, k) => u + Math.max(0, sign * (p.boosts[k] || 0)) * HAZE_W[k], 0), 0);
+    const up = sum(ctx.foes, 1), down = sum(ctx.mine, -1);
+    if (up < 1 && down < 2) return -8;
+    const net = up + 0.5 * down - sum(ctx.mine, 1) - 0.5 * sum(ctx.foes, -1);
+    return net <= 0.5 ? -8 : Math.min(55, 6 + 12 * net);
+  }
+  // Trick / Switcheroo: worth it when my item hurts its holder (Choice items on a foe that needs several moves,
+  // Flame / Toxic Orb, Iron Ball, Lagging Tail, Sticky Barb) and the swap can happen (no Mega Stone on either side,
+  // no Sticky Hold, no Substitute, the foe holds something or I give it a bad item).
+  const TRICK_BAD = { choicescarf: 1, choicespecs: 1, choiceband: 1, ironball: 1, laggingtail: 1, flameorb: 0.8, toxicorb: 0.8, stickybarb: 0.6, blacksludge: 0.4 };
+  function trickValue(ctx, t) {
+    const { battle, me } = ctx;
+    if (!alive(t) || !me.item || !TRICK_BAD[me.item]) return -10;
+    const megaStone = it => !!(it && battle.dex.items.get(it).megaStone);
+    if (megaStone(me.item) || megaStone(t.item) || t.hasAbility('stickyhold') || t.volatiles.substitute) return -10;
+    if (t.item && TRICK_BAD[t.item]) return -10;
+    let v = 20 * TRICK_BAD[me.item];
+    if (me.item.startsWith('choice')) {
+      const status = t.moveSlots.filter(s => battle.dex.moves.get(s.id).category === 'Status').length;
+      v += 6 * Math.min(3, status); // Protect, Trick Room, Follow Me... a locked support loses them
+      if (me.volatiles.choicelock) v += 8; // and I am free again
+    }
+    if (me.item === 'flameorb' && (t.hasType('Fire') || t.hasAbility(['guts', 'waterveil', 'magicguard']))) v = -10;
+    if (me.item === 'toxicorb' && (t.hasType('Poison') || t.hasType('Steel') || t.hasAbility(['poisonheal', 'guts', 'magicguard', 'immunity']))) v = -10;
+    if (me.item === 'ironball' && battle.field.pseudoWeather.trickroom) v *= 0.4;
+    return v;
+  }
+  // Coaching: +1 Atk and +1 Def to the partner; worth it when the partner attacks physically and is not boosted yet.
+  function coachingValue(ctx) {
+    const { battle, ally } = ctx;
+    if (!alive(ally)) return -10;
+    const phys = ally.moveSlots.some(s => { const m = battle.dex.moves.get(s.id); return m.category === 'Physical' && m.basePower >= 50; });
+    if (ally.boosts.atk >= 2) return 2;
+    const th = ctx.threat.get(ctx.me);
+    return (phys ? 22 : 10) - (th && th.dmg >= ctx.me.hp ? 12 : 0);
+  }
+  // Taunt: the status moves it would stop (Trick Room, Tailwind, Follow Me, screens, sleep, setup...), more for the
+  // foe's plan move while its effect is not up. Fails on Oblivious / Aroma Veil, a Taunted foe, or Mental Herb.
+  function tauntValue(ctx, t, m) {
+    const { battle, side, me } = ctx;
+    if (!alive(t) || t.volatiles.taunt || t.item === 'mentalherb') return -10;
+    if (t.hasAbility(['oblivious', 'aromaveil']) || t.side.active.some(q => alive(q) && q !== t && q.ability === 'aromaveil')) return -10;
+    if (me.hasAbility('prankster') && t.hasType('Dark')) return -10;
+    let v = 0;
+    for (const s of t.moveSlots) {
+      const x = battle.dex.moves.get(s.id);
+      if (x.category !== 'Status' || PROTECT.has(x.id)) continue;
+      if (x.id === 'trickroom') v += battle.field.pseudoWeather.trickroom ? 6 : 22;
+      else if (x.id === 'tailwind') v += t.side.sideConditions.tailwind ? 4 : 16;
+      else if (PLAN_MOVES.has(x.id) || REDIRECT_MOVES.has(x.id) || x.id === 'spore' || x.id === 'sleeppowder' || x.id === 'reflect' || x.id === 'lightscreen') v += 12;
+      else v += 6;
+    }
+    if (!v) return -8;
+    const th = ctx.threat.get(me);
+    if (th && th.dmg >= me.hp && priorityOf(battle, me, m) <= 0) v -= 12;
+    return Math.min(50, 4 + v);
+  }
+
+  // ---------- status conditions: immunities and value ----------
+  // True if the status move m from src cannot affect tgt (the engine would fail it): already a status, type
+  // immunities (Electric vs paralysis, Thunder Wave on Ground, Fire vs burn, Poison / Steel vs poison without
+  // Corrosion), powder moves on Grass / Overcoat / Safety Goggles, abilities (Limber, Water Veil, Insomnia, Vital
+  // Spirit, Sweet Veil and Pastel Veil also for the partner, Purifying Salt, Comatose, Leaf Guard in sun, Good as
+  // Gold, Magic Bounce), Misty Terrain and, against sleep, Electric Terrain for grounded targets, Safeguard,
+  // Substitute, a Prankster status move on a Dark type. Covert Cloak blocks only secondary effects, not status moves.
+  const ST_IMMUNE_AB = {
+    par: ['limber'], brn: ['waterveil', 'waterbubble', 'thermalexchange'], slp: ['insomnia', 'vitalspirit', 'sweetveil'],
+    psn: ['immunity', 'pastelveil'], tox: ['immunity', 'pastelveil'], frz: ['magmaarmor'],
+  };
+  const ST_ALLY_AB = { slp: ['sweetveil'], psn: ['pastelveil'], tox: ['pastelveil'] };
+  function statusBlocked(battle, src, tgt, m) {
+    const st = m.status || (m.volatileStatus === 'yawn' ? 'slp' : null);
+    if (!st) return false;
+    if (tgt.status) return true;
+    if (m.volatileStatus === 'yawn' && tgt.volatiles.yawn) return true;
+    if (tgt.volatiles.substitute && !(m.flags && m.flags.bypasssub) && !src.hasAbility('infiltrator')) return true;
+    const types = tgt.getTypes();
+    if (m.flags && m.flags.powder && (types.includes('Grass') || tgt.hasAbility('overcoat') || tgt.item === 'safetygoggles')) return true;
+    if (m.ignoreImmunity === false && !battle.dex.getImmunity(m.type, types)) return true; // Thunder Wave on Ground
+    if (st === 'par' && types.includes('Electric')) return true;
+    if (st === 'brn' && types.includes('Fire')) return true;
+    if ((st === 'psn' || st === 'tox') && (types.includes('Poison') || types.includes('Steel')) && !src.hasAbility('corrosion')) return true;
+    if (src.hasAbility('prankster') && types.includes('Dark') && !tgt.isAlly(src)) return true;
+    const mold = src.hasAbility(['moldbreaker', 'teravolt', 'turboblaze']);
+    if (!mold) {
+      const ab = tgt.ability;
+      if ((ST_IMMUNE_AB[st] || []).includes(ab) || ab === 'purifyingsalt' || ab === 'comatose' || ab === 'goodasgold' || ab === 'magicbounce') return true;
+      if (ab === 'leafguard' && ['sunnyday', 'desolateland'].includes(battle.field.effectiveWeather())) return true;
+      const mate = tgt.side.active.find(q => alive(q) && q !== tgt);
+      if (mate && (ST_ALLY_AB[st] || []).includes(mate.ability)) return true;
+      if (mate && mate.ability === 'flowerveil' && types.includes('Grass')) return true;
+    }
+    if (tgt.isGrounded()) {
+      if (battle.field.isTerrain('mistyterrain')) return true;
+      if (st === 'slp' && battle.field.isTerrain('electricterrain')) return true;
+    }
+    if (tgt.side.sideConditions.safeguard && !src.hasAbility('infiltrator')) return true;
+    return false;
+  }
+  // Value of putting status st on the foe t (it can be affected): sleep 30; burn by how much t hurts my side with
+  // physical moves; paralysis by the speed match-ups it turns (t faster than my Pokemon, no Trick Room); poison 16.
+  function statusValue(battle, ctx, t, st) {
+    if (st === 'slp') return 30;
+    const mine = ctx.mine.filter(alive);
+    if (st === 'brn') {
+      if (t.hasAbility(['guts', 'magicguard'])) return 2;
+      let phys = 0;
+      for (const p of mine) {
+        const h = bestHit(battle, t, p);
+        if (h.id && battle.dex.moves.get(h.id).category === 'Physical') phys = Math.max(phys, Math.min(1, h.dmg / Math.max(1, p.hp)));
+      }
+      return 10 + 26 * phys;
+    }
+    if (st === 'par') {
+      if (t.hasAbility(['guts', 'quickfeet'])) return 6;
+      if (battle.field.pseudoWeather.trickroom) return 8;
+      const ts = speedOf(t);
+      const turned = mine.filter(p => ts > speedOf(p) && ts * 0.5 < speedOf(p)).length;
+      return 10 + 9 * turned;
+    }
+    if ((st === 'psn' || st === 'tox') && t.hasAbility(['poisonheal', 'guts', 'magicguard'])) return 2;
+    return 16;
+  }
+
+  // All legal actions of active slot i with their score.
+  function actionsFor(ctx, i, req) {
+    const { battle, me, foes } = ctx;
+    const out = [];
+    const ar = req.active[i];
+    ar.moves.forEach((mv, k) => {
+      if (mv.disabled || (mv.pp !== undefined && mv.pp <= 0)) return;
+      const m = battle.dex.moves.get(mv.id);
+      const needsTarget = ['normal', 'any', 'adjacentFoe', 'adjacentAlly', 'adjacentAllyOrSelf'].includes(mv.target);
+      let locs = [0];
+      if (needsTarget) {
+        locs = [];
+        if (mv.target !== 'adjacentAlly' && mv.target !== 'adjacentAllyOrSelf') foes.forEach((f, j) => { if (alive(f)) locs.push(j + 1); });
+        if ((mv.target === 'adjacentAlly' || mv.target === 'adjacentAllyOrSelf') && alive(ctx.ally)) locs.push(-(ctx.ally.position + 1));
+        if (!locs.length) {
+          // Helping Hand with the partner fainted: Showdown still wants the partner's slot as target (it then fails)
+          locs = mv.target === 'adjacentAlly' ? [-(2 - i)] : [1];
+        }
+      }
+      for (const loc of locs) {
+        let r;
+        if (m.category === 'Status') r = scoreStatus(ctx, m, loc);
+        else {
+          r = scoreDamaging(ctx, m, loc);
+          if (m.id === 'fakeout') {
+            const t = foes[loc - 1];
+            const immune = !alive(t) || t.hasType('Ghost') || t.hasAbility(['innerfocus', 'shielddust']) || blockedByTerrain(battle, me, t, m);
+            const th = alive(t) ? Math.max(...ctx.mine.filter(alive).map(p => Math.min(1, bestHit(battle, t, p).dmg / p.hp))) : 0;
+            r.score += immune ? -20 : 25 + 30 * th;
+          }
+        }
+        out.push({ slot: i, kind: 'move', k: k + 1, loc: needsTarget && loc !== null ? loc : null, id: m.id, score: r.score, dealt: r.dealt || [], pib: !!r.pib });
+      }
+    });
+    // voluntary switch when the Pokemon is in danger and does little
+    if (!ar.trapped && !ar.maybeTrapped) {
+      const bestMove = out.reduce((s, a) => Math.max(s, a.score), -999);
+      const th = ctx.threat.get(me);
+      if (bestMove < 25 && th && th.dmg >= me.hp * 0.8) {
+        for (const p of ctx.bench) {
+          const mu = matchup(battle, p, foes.filter(alive));
+          out.push({ slot: i, kind: 'switch', target: p, score: 10 + mu * 40 - (th.dmg >= me.hp ? 0 : 10) });
+        }
+      }
+    }
+    if (!out.length) out.push({ slot: i, kind: 'default', score: 0 });
+    return out;
+  }
+
+  // Matchup of p against the foes: offense minus defense, roughly -2..+2.
+  function matchup(battle, p, foes) {
+    let s = 0;
+    for (const f of foes) {
+      const off = Math.min(1, bestHit(battle, p, f).dmg / f.maxhp);
+      const h = bestHit(battle, f, p);
+      let def = Math.min(1, h.dmg / p.maxhp);
+      // a faster foe that KOs p hits first: worse than the reverse
+      if (h.dmg >= p.maxhp * 0.9 && actsFirst(battle, f, h.pr, p, 0)) def *= 1.5;
+      s += off - def;
+    }
+    return s / Math.max(1, foes.length);
+  }
+
+  // ---------- game plans (win conditions) ----------
+  // What a team is built to do, read from the sets (open team sheet): a weather with the Pokemon that use it, Trick
+  // Room with slow attackers, Tailwind with attackers that it makes faster, perish trap. Used at team preview (bring
+  // and lead the plan), in the scores of the quick AI (weather moves, switching a setter back in) and in evaluate()
+  // (turns left of weather / Tailwind / Trick Room for the side that profits, setters still alive).
+  const WX_SET_AB = { drizzle: 'raindance', drought: 'sunnyday', sandstream: 'sandstorm', snowwarning: 'snowscape', orichalcumpulse: 'sunnyday' };
+  const WX_SET_MV = { raindance: 'raindance', sunnyday: 'sunnyday', sandstorm: 'sandstorm', snowscape: 'snowscape', chillyreception: 'snowscape' };
+  const WEATHERS = ['raindance', 'sunnyday', 'sandstorm', 'snowscape'];
+  const WX_AB = {
+    raindance: { swiftswim: 1, raindish: 0.15, dryskin: 0.3, hydration: 0.15 },
+    sunnyday: { chlorophyll: 1, solarpower: 0.8, protosynthesis: 0.6, flowergift: 0.5, harvest: 0.3 },
+    sandstorm: { sandrush: 1, sandforce: 0.8, sandveil: 0.2 },
+    snowscape: { slushrush: 1, icebody: 0.2, snowcloak: 0.2 },
+  };
+  const WX_SPEED_AB = { swiftswim: 'raindance', chlorophyll: 'sunnyday', sandrush: 'sandstorm', slushrush: 'snowscape' };
+  const WX_TYPE = { raindance: 'Water', sunnyday: 'Fire' }; // x1.5
+  const WX_WEAK = { raindance: 'Fire', sunnyday: 'Water' }; // x0.5
+  const WX_MV = { raindance: ['thunder', 'hurricane', 'electroshot', 'weatherball'], sunnyday: ['solarbeam', 'solarblade', 'weatherball', 'hydrosteam', 'growth'],
+    sandstorm: ['weatherball', 'shoreup'], snowscape: ['blizzard', 'auroraveil', 'weatherball'] };
+  const WX_MV_BIG = { raindance: ['electroshot'], sunnyday: ['solarbeam', 'solarblade'] }; // no charging turn
+  const WX_DEF = { sandstorm: 'Rock', snowscape: 'Ice' }; // SpD / Def x1.5
+  const SAND_SAFE_AB = ['sandveil', 'sandrush', 'sandforce', 'overcoat', 'magicguard'];
+  const PLAN_MOVES = new Set(['tailwind', 'trickroom', 'raindance', 'sunnyday', 'sandstorm', 'snowscape', 'chillyreception', 'auroraveil']);
+  const TRAP_AB = ['shadowtag', 'arenatrap'];
+  const toId = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  // The Mega form p can still take (its stone, Mega not used yet by its team), or null. Pokemon in NO_MEGA count as
+  // staying in their base form (team preview: a Mega Stone holder brought without Mega Evolving).
+  let NO_MEGA = null;
+  function megaOf(battle, p) {
+    if (p.species.isMega || p.canMegaEvo === false || (NO_MEGA && NO_MEGA.has(p))) return null;
+    let name = null;
+    try { name = battle.actions.canMegaEvo(p); } catch (e) { name = null; }
+    if (!name) return null;
+    const sp = battle.dex.species.get(name);
+    return sp && sp.exists ? sp : null;
+  }
+  // Ability and types the Pokemon plays with: those of its Mega if it can still Mega Evolve.
+  function planAbility(battle, p) { const m = megaOf(battle, p); return m ? toId(m.abilities[0]) : p.ability; }
+  function planTypes(battle, p) { const m = megaOf(battle, p); return m ? m.types : p.getTypes(); }
+  function typeWithAbility(m, ab) {
+    if (ab === 'liquidvoice' && m.flags.sound) return 'Water';
+    if (m.type !== 'Normal') return m.type;
+    return ({ pixilate: 'Fairy', aerilate: 'Flying', refrigerate: 'Ice', galvanize: 'Electric', dragonize: 'Dragon' })[ab] || m.type;
+  }
+  // Weather the Pokemon sets by ability (its Mega's if it can still Mega Evolve).
+  function abilityWeather(battle, p) { return WX_SET_AB[planAbility(battle, p)] || null; }
+  function weathersSetBy(battle, p) {
+    const out = {};
+    const a = abilityWeather(battle, p);
+    if (a) out[a] = 'ab';
+    for (const s of p.moveSlots) { const w = WX_SET_MV[s.id]; if (w && !out[w]) out[w] = 'mv'; }
+    return out;
+  }
+  // How much the Pokemon gains from weather W, about -0.4..1.3 (Swift Swim / Chlorophyll... 1, boosted STAB 0.5,
+  // weather moves 0.4, Electro Shot / Solar Beam without charging 0.7, Rock in sand / Ice in snow 0.25; weakened STAB
+  // and sand damage are negative).
+  const WXCACHE = new Map();
+  function wxBenefit(battle, p, W) {
+    const ab = planAbility(battle, p), types = planTypes(battle, p);
+    const key = p.species.id + '|' + ab + '|' + types.join('/') + '|' + W + '|' + p.moveSlots.map(s => s.id).join(',');
+    let v = WXCACHE.get(key);
+    if (v !== undefined) return v;
+    v = (WX_AB[W] && WX_AB[W][ab]) || 0;
+    let mv = 0, weak = 0;
+    for (const s of p.moveSlots) {
+      const m = battle.dex.moves.get(s.id);
+      if (WX_MV[W] && WX_MV[W].includes(m.id)) mv = Math.max(mv, 0.4);
+      if (WX_MV_BIG[W] && WX_MV_BIG[W].includes(m.id)) mv = Math.max(mv, 0.7);
+      if (m.category === 'Status' || m.basePower < 50) continue;
+      const t = typeWithAbility(m, ab);
+      if (WX_TYPE[W] && t === WX_TYPE[W]) mv = Math.max(mv, types.includes(t) ? 0.5 : 0.25);
+      if (WX_WEAK[W] && t === WX_WEAK[W] && types.includes(t)) weak = 0.3;
+    }
+    v += mv - weak;
+    if (WX_DEF[W] && types.includes(WX_DEF[W])) v += 0.25;
+    if (W === 'sandstorm' && !types.some(t => t === 'Rock' || t === 'Ground' || t === 'Steel') && !SAND_SAFE_AB.includes(ab) && p.item !== 'safetygoggles') v -= 0.1;
+    v = Math.max(-0.5, Math.min(1.3, v));
+    if (WXCACHE.size > 5000) WXCACHE.clear();
+    WXCACHE.set(key, v);
+    return v;
+  }
+  // Speed without Tailwind and Trick Room: boosts (on the field), weather speed abilities, Choice Scarf, paralysis.
+  function speedPlain(battle, p) {
+    let s = p.storedStats.spe;
+    if (p.isActive) { const bo = p.boosts.spe; s = Math.floor(s * (bo >= 0 ? (2 + bo) / 2 : 2 / (2 - bo))); }
+    const ab = planAbility(battle, p);
+    if (WX_SPEED_AB[ab] && battle.field.weather === WX_SPEED_AB[ab]) s *= 2;
+    if (p.item === 'choicescarf') s *= 1.5;
+    if (p.status === 'par') s *= 0.5;
+    return s;
+  }
+  // Weather for evaluate(), in Pokemon (side 0 minus side 1): the side that profits from the weather in play gains
+  // for its turns left (up to 4); a setter still alive can bring its weather back. Profit from wxValue (the engine's
+  // damage in that weather and the abilities it does not show).
+  function weatherTerm(b) {
+    const W = b.field.weather;
+    const L = W ? (b.field.weatherState.duration || 8) : 0;
+    let v = 0;
+    b.sides.forEach((s, i) => {
+      const live = s.pokemon.filter(alive), sign = i ? -1 : 1;
+      const foes = s.foe.pokemon.filter(alive);
+      if (W && WX_AB[W]) {
+        let ben = 0;
+        for (const p of live) ben += wxValue(b, p, W, foes) * (p.isActive ? 1 : 0.6);
+        v += sign * 0.15 * Math.min(L, 4) / 4 * ben;
+      }
+      let back = 0;
+      for (const p of live) {
+        const W2 = abilityWeather(b, p);
+        if (!W2 || (W2 === W && L > 2)) continue;
+        let ben = 0;
+        for (const q of live) ben += wxValue(b, q, W2, foes);
+        back = Math.max(back, ben);
+      }
+      v += sign * 0.04 * Math.min(back, 3);
+    });
+    return v;
+  }
+  // Tailwind and Trick Room for evaluate(), in Pokemon (side 0 minus side 1): how many speed match-ups between the
+  // Pokemon still alive each condition turns, weighted by its turns left (up to 4); Pokemon on the field count more.
+  function speedTerm(b) {
+    const live = b.sides.map(s => s.pokemon.filter(alive));
+    if (!live[0].length || !live[1].length) return 0;
+    const tw = b.sides.map(s => s.sideConditions.tailwind ? (s.sideConditions.tailwind.duration || 1) : 0);
+    const trs = b.field.pseudoWeather.trickroom;
+    const tr = trs ? (trs.duration || 1) : 0;
+    if (!tw[0] && !tw[1] && !tr) return 0;
+    const sp = live.map(l => l.map(p => ({ s: speedPlain(b, p), w: p.isActive ? 1 : 0.6 })));
+    const S = (t0, t1, r) => {
+      let t = 0;
+      for (const a of sp[0]) for (const f of sp[1]) {
+        const x = a.s * (t0 ? 2 : 1), y = f.s * (t1 ? 2 : 1);
+        if (x !== y) t += a.w * f.w * (((x > y) !== r) ? 1 : -1);
+      }
+      return t;
+    };
+    const all = S(!!tw[0], !!tw[1], !!tr);
+    let v = 0;
+    if (tw[0]) v += (all - S(false, !!tw[1], !!tr)) * Math.min(tw[0], 4) / 4;
+    if (tw[1]) v += (all - S(!!tw[0], false, !!tr)) * Math.min(tw[1], 4) / 4;
+    if (tr) v += (all - S(!!tw[0], !!tw[1], false)) * Math.min(tr, 4) / 4;
+    return Math.max(-0.6, Math.min(0.6, v * 0.03));
+  }
+  function planTerm(b) { return weatherTerm(b) + speedTerm(b); }
+  // ---------- weather in battle, from the engine's damage ----------
+  // What weather W changes between p and f: p's best hit on f minus f's best hit on p (fractions of max HP, with
+  // accuracy), in W minus without weather. The engine's damage has everything (Water / Fire x1.5 / x0.5, Rock Sp. Def
+  // x1.5 in sand, Ice Def x1.5 in snow, Weather Ball, Solar Power, Sand Force, Solar Beam / Electro Shot without
+  // charging, Thunder / Hurricane / Blizzard accuracy). Cached per game by the two Pokemon (form, ability, item,
+  // status, boosts), the weather and the terrain; one order of the pair is computed, the other is its opposite.
+  const WXDMG = new Map();
+  function wxSig(q) {
+    const bo = q.boosts;
+    return q.side.n + q.name + ',' + q.species.id + ',' + q.ability + ',' + q.item + ',' + q.status + ',' + bo.atk + bo.def + bo.spa + bo.spd + (q.volatiles.twoturnmove ? 't' : '');
+  }
+  function pairWx(battle, p, f, W) {
+    if (p.side.n > f.side.n) return -pairWx(battle, f, p, W);
+    const f0 = battle.field;
+    const sup = typeof f0.suppressingWeather === 'function' && f0.suppressingWeather();
+    if (sup) return 0; // Cloud Nine / Air Lock on the field
+    const key = wxSig(p) + '>' + wxSig(f) + '|' + W + '|' + f0.terrain;
+    let v = WXDMG.get(key);
+    if (v !== undefined) return v;
+    const w0 = f0.weather, sg = battle.__sig;
+    const net = () => Math.min(1, bestHit(battle, p, f).dmg / f.maxhp) - Math.min(1, bestHit(battle, f, p).dmg / p.maxhp);
+    try {
+      delete battle.__sig; // the estimate cache does not know the weather changed
+      f0.weather = W; const a = net();
+      f0.weather = ''; v = a - net();
+    } finally { f0.weather = w0; if (sg !== undefined) battle.__sig = sg; }
+    if (WXDMG.size > 20000) WXDMG.clear();
+    WXDMG.set(key, v);
+    return v;
+  }
+  // How much p gains from weather W against the foes, in the units of wxBenefit: abilities the damage does not show
+  // (Swift Swim / Chlorophyll / Sand Rush / Slush Rush, Rain Dish, Dry Skin, Protosynthesis...), weather status moves
+  // (Aurora Veil, Growth, Shore Up), sand damage, plus the damage swing with each foe (foes on the field count more).
+  const WX_AB_DMG = new Set(['solarpower', 'sandforce']); // already in the engine's damage
+  function wxValue(battle, p, W, foes) {
+    if (!W || !WX_AB[W]) return 0;
+    const ab = planAbility(battle, p);
+    let v = WX_AB_DMG.has(ab) ? 0 : WX_AB[W][ab] || 0;
+    if (WX_MV[W] && p.moveSlots.some(s => WX_MV[W].includes(s.id) && battle.dex.moves.get(s.id).category === 'Status')) v += 0.4;
+    if (W === 'sandstorm' && !p.hasType(['Rock', 'Ground', 'Steel']) && !SAND_SAFE_AB.includes(ab) && p.item !== 'safetygoggles') v -= 0.1;
+    let d = 0, n = 0;
+    for (const f of foes) { const w = f.isActive ? 1 : 0.6; d += w * pairWx(battle, p, f, W); n += w; }
+    return v + (n ? d / n : 0);
+  }
+  // Value for a side of setting weather W now: what its Pokemon gain minus what the foes gain, plus the weather it
+  // replaces seen the other way round (from the engine's damage in each weather). About -2..+3.
+  function weatherSwing(battle, side, W) {
+    const mine = side.pokemon.filter(alive), theirs = side.foe.pokemon.filter(alive);
+    if (!mine.length || !theirs.length) return 0;
+    const sum = (l, o, w) => l.reduce((t, p) => t + wxValue(battle, p, w, o) * (p.isActive ? 1 : 0.6), 0);
+    let d = sum(mine, theirs, W) - sum(theirs, mine, W);
+    const W0 = battle.field.weather;
+    if (W0 && W0 !== W && WX_AB[W0]) d += sum(theirs, mine, W0) - sum(mine, theirs, W0);
+    return d;
+  }
+
+  // Mega forms in place of the base forms while fn runs (team preview: a Mega Stone holder plays as its Mega).
+  function withMegas(battle, mons, fn) {
+    const saved = [];
+    for (const p of mons) {
+      const m = megaOf(battle, p);
+      if (!m) continue;
+      saved.push({ p, species: p.species, types: p.types, addedType: p.addedType, apparentType: p.apparentType, knownType: p.knownType,
+        weighthg: p.weighthg, baseStoredStats: p.baseStoredStats, storedStats: Object.assign({}, p.storedStats), speed: p.speed, ability: p.ability });
+      try { p.setSpecies(m); p.ability = toId(m.abilities[0]); } catch (e) { /* keep the base form */ }
+    }
+    try { return fn(); } finally {
+      for (const s of saved) {
+        const p = s.p;
+        p.species = s.species; p.types = s.types; p.addedType = s.addedType; p.apparentType = s.apparentType; p.knownType = s.knownType;
+        p.weighthg = s.weighthg; p.baseStoredStats = s.baseStoredStats; Object.assign(p.storedStats, s.storedStats); p.speed = s.speed; p.ability = s.ability;
+      }
+    }
+  }
+  // The Pokemon count as staying in their base form while fn runs (abilities and plans of the base form).
+  function withNoMega(mons, fn) {
+    const keep = NO_MEGA;
+    NO_MEGA = new Set([...(keep || []), ...mons]);
+    try { return fn(); } finally { NO_MEGA = keep; }
+  }
+
+  // ---------- Mega Evolution: when, and whether at all ----------
+  // A Mega Stone holder can be worth more in its base form: Raichu with Lightning Rod pulls the foes' Electric moves
+  // away from its rain partners (Mega Raichu has Electric Surge or No Guard), Gyarados keeps Intimidate... The AI
+  // compares the two forms instead of always Mega Evolving at once; the option stays open for the next turns.
+  // Value of p's Lightning Rod / Storm Drain for its partner: the foes' best single-target hit of that type on the
+  // partner (fraction of its HP, at most 1), averaged over the foes. Same units as matchup().
+  function shieldValue(battle, p, ally, foes) {
+    const T = REDIRECT[p.ability];
+    if (!T || !alive(ally) || !foes.length) return 0;
+    let v = 0;
+    for (const f of foes) {
+      if (f.hasAbility(NO_REDIRECT_AB)) continue;
+      let best = 0;
+      for (const s of f.moveSlots) {
+        const m = battle.dex.moves.get(s.id);
+        if (m.category === 'Status' || s.pp <= 0 || !SINGLE_TARGET.has(m.target) || m.id === 'snipeshot' || moveType(battle, f, m) !== T) continue;
+        best = Math.max(best, Math.min(1, estimate(battle, f, ally, m.id, false) * accuracyOf(battle, f, ally, m) / Math.max(1, ally.hp)));
+      }
+      v += best;
+    }
+    return v / foes.length;
+  }
+  // Same at team preview: the foes' best hit of that type on the two of my other Pokemon it hurts most (the partners
+  // the redirection is for), in the weather my team sets by ability (rain: Electro Shot without charging).
+  function shieldPreview(battle, p, mates, foes) {
+    const T = REDIRECT[p.ability];
+    if (!T || !mates.length) return 0;
+    const W = mates.concat([p]).map(q => abilityWeather(battle, q)).find(Boolean) || null;
+    const f0 = battle.field, w0 = f0.weather;
+    let v = 0;
+    try {
+      if (W && !w0) f0.weather = W;
+      for (const f of foes) {
+        if (f.hasAbility(NO_REDIRECT_AB)) continue;
+        let best = 0;
+        for (const s of f.moveSlots) {
+          const m = battle.dex.moves.get(s.id);
+          if (m.category === 'Status' || !SINGLE_TARGET.has(m.target) || m.id === 'snipeshot' || moveType(battle, f, m) !== T) continue;
+          const hit = mates.map(q => Math.min(1, estimate(battle, f, q, m.id, false) * accuracyOf(battle, f, q, m) / q.maxhp)).sort((a, b) => b - a);
+          best = Math.max(best, (hit[0] + (hit[1] !== undefined ? hit[1] : hit[0])) / 2);
+        }
+        v += best;
+      }
+    } finally { f0.weather = w0; }
+    return v / foes.length;
+  }
+  // What Mega Evolving the active Pokemon in slot i gains now, in matchup units (about -1..+1): match-up against the
+  // active foes as Mega minus as base form, with the base form's redirection for its partner and the weather the
+  // Mega's ability would set (Charizard Mega Y: Drought).
+  function megaGain(battle, side, i) {
+    const p = side.active[i], ally = side.active[1 - i], foes = side.foe.active.filter(alive);
+    const mg = megaOf(battle, p);
+    if (!mg) return -9;
+    if (!foes.length) return 0.1;
+    const val = () => matchup(battle, p, foes) + shieldValue(battle, p, ally, foes);
+    const base = val();
+    let gain = withMegas(battle, [p], val) - base;
+    const W = WX_SET_AB[toId(mg.abilities[0])];
+    if (W && battle.field.weather !== W) gain += 0.1 * Math.max(-1, Math.min(3, weatherSwing(battle, side, W)));
+    const W0 = WX_SET_AB[p.ability]; // the base form's weather is already up (it came in with it)
+    if (W0 && !W) gain -= 0.02;
+    return gain;
+  }
+  // Which slot Mega Evolves this turn (-1 = none). With two holders on the field, the one that gains more; the team
+  // preview's plan (MEGA_PLAN: who was meant to Mega Evolve, or nobody) tilts the choice. Mega Evolving is slightly
+  // favoured when it is about even, since the base form's edge often lasts only while some foes are on the field.
+  const MEGA_PLAN = new WeakMap(); // side -> Pokemon meant to Mega Evolve, or null for none
+  const MEGA_BIAS = 0.03;
+  const SHIELD_W = 1; // weight of shieldPreview at team preview (0, 0.5 and 1 play equally well; 1 brings the base form more often)
+  function megaSlot(battle, side, req) {
+    let best = -1, bv = 0;
+    const plan = MEGA_PLAN.has(side) ? MEGA_PLAN.get(side) : undefined;
+    for (let i = 0; i < req.active.length; i++) {
+      const p = side.active[i];
+      if (!req.active[i] || !req.active[i].canMegaEvo || !alive(p) || req.active[i].commanding) continue;
+      let v = megaGain(battle, side, i) + MEGA_BIAS;
+      if (plan !== undefined) {
+        if (plan === p) v += 0.1;
+        else if (plan === null) v -= 0.08;
+        else if (alive(plan) && side.pokemon.includes(plan) && !plan.isActive) v -= 0.12; // keep it for the planned one
+      }
+      if (v > bv) { bv = v; best = i; }
+    }
+    return best;
+  }
+
+  function choiceString(a, mega) {
+    if (a.kind === 'switch') return 'switch ' + (a.target.position + 1 + 0) + '';
+    if (a.kind === 'pass') return 'pass';
+    if (a.kind === 'default') return 'move 1'; // no usable move listed: 'default' is not valid inside a doubles choice
+    return 'move ' + a.k + (a.loc !== null ? ' ' + a.loc : '') + (mega ? ' mega' : '');
+  }
+  function switchIndex(side, p) { return side.pokemon.indexOf(p) + 1; }
+
+  // ---------- public API ----------
+  function context(battle, side) {
+    const foeSide = side.foe;
+    const mine = side.active.slice(), foes = foeSide.active.slice();
+    const threat = new Map();
+    for (const p of mine) if (alive(p)) threat.set(p, threatOn(battle, p, foes));
+    const bench = side.pokemon.filter(p => alive(p) && !p.isActive && side.pokemon.indexOf(p) < side.pokemon.length);
+    return { battle, side, mine, foes, threat, bench, turn: battle.turn };
+  }
+
+  // Scored pairs of actions of the two active Pokemon, best first, each with its choice string.
+  // wide: also keep Protect and voluntary switches for every slot (candidates of the search).
+  function scoredPairs(battle, side, wide) {
+    const req = side.activeRequest;
+    const ctx0 = context(battle, side);
+    const per = [];
+    for (let i = 0; i < req.active.length; i++) {
+      const me = side.active[i];
+      if (!alive(me) || req.active[i].commanding || me.volatiles.commanding) { per.push([{ slot: i, kind: 'pass', score: 0 }]); continue; } // Commander: Showdown skips Tatsugiri inside Dondozo
+      const ctx = Object.assign({}, ctx0, { me, ally: side.active[1 - i] });
+      let acts = actionsFor(ctx, i, req).sort((a, b) => b.score - a.score);
+      if (wide) {
+        const keep = acts.slice(0, 5);
+        const prot = acts.find(a => PROTECT.has(a.id));
+        if (prot && !keep.includes(prot)) keep.push(prot);
+        const ar = req.active[i];
+        if (!ar.trapped && !ar.maybeTrapped && !acts.some(a => a.kind === 'switch')) {
+          const foes = ctx.foes.filter(alive);
+          const sw = ctx.bench.map(p => ({ slot: i, kind: 'switch', target: p, score: matchup(battle, p, foes) * 40 + switchInValue(battle, p, foes) - 20 }))
+            .sort((a, b) => b.score - a.score);
+          if (sw.length) keep.push(sw[0]);
+        } else { const s = acts.find(a => a.kind === 'switch'); if (s && !keep.includes(s)) keep.push(s); }
+        acts = keep;
+      } else acts = acts.slice(0, 7);
+      per.push(acts);
+    }
+    const A = per[0], B = per[1] || [{ slot: 1, kind: 'pass', score: 0 }];
+    const megaI = megaSlot(battle, side, req);
+    const pairs = [];
+    for (const a of A) for (const b of B) {
+      if (a.kind === 'switch' && b.kind === 'switch' && a.target === b.target) continue;
+      let s = a.score + b.score;
+      for (const x of a.dealt || []) for (const y of b.dealt || []) {
+        if (x.t === y.t && !x.t.isAlly(side.active[0] || side.active[1])) {
+          if (x.d >= x.t.hp || y.d >= x.t.hp) s -= Math.min(x.d, y.d) / x.t.maxhp * 60;
+          else if (x.d + y.d >= x.t.hp) s += 35;
+        }
+      }
+      if (a.id === 'helpinghand' && b.kind !== 'move') s -= 20;
+      if (b.id === 'helpinghand' && a.kind !== 'move') s -= 20;
+      pairs.push({ a, b, s, choice: pairChoice(side, req, a, b, megaI), megaI });
+    }
+    return pairs.sort((x, y) => y.s - x.s);
+  }
+  // Choice string of a pair of actions; megaI: the slot that Mega Evolves (-1 none; only if that slot uses a move).
+  function pairChoice(side, req, a, b, megaI) {
+    return [a, b].slice(0, req.active.length).map((x, i) => {
+      if (x.kind === 'switch') return 'switch ' + switchIndex(side, x.target);
+      return choiceString(x, i === megaI && x.kind === 'move' && !!(req.active[i] && req.active[i].canMegaEvo));
+    }).join(', ');
+  }
+  // Value of an entry effect: Intimidate against physical attackers, weather setters (the team's weather back).
+  function switchInValue(battle, p, foes) {
+    let v = 0;
+    const W = WX_SET_AB[p.ability]; // by ability on entry (a Mega Stone holder sets it only after Mega Evolving)
+    if (W && battle.field.weather !== W) v += 12 * Math.max(-1, Math.min(2, weatherSwing(battle, p.side, W)));
+    if (p.ability === 'intimidate') {
+      for (const f of foes) {
+        if (f.hasAbility(['clearbody', 'whitesmoke', 'fullmetalbody', 'hypercutter', 'innerfocus', 'owntempo', 'oblivious', 'scrappy', 'guarddog'])) continue;
+        if (f.hasAbility(['defiant', 'competitive'])) { v -= 8; continue; }
+        const phys = f.moveSlots.some(s => { const m = battle.dex.moves.get(s.id); return m.category === 'Physical' && m.basePower >= 60; });
+        if (phys) v += 10;
+      }
+    }
+    return v;
+  }
+
+  function chooseMoves(battle, side, rnd, opts) {
+    if (opts && opts.mode === 'search') return searchMoves(battle, side, rnd, opts);
+    const req = side.activeRequest;
+    const ctx0 = context(battle, side);
+    const per = [];
+    for (let i = 0; i < req.active.length; i++) {
+      const me = side.active[i];
+      if (!alive(me) || req.active[i].commanding || me.volatiles.commanding) { per.push([{ slot: i, kind: 'pass', score: 0 }]); continue; } // Commander: Showdown skips Tatsugiri inside Dondozo
+      const ctx = Object.assign({}, ctx0, { me, ally: side.active[1 - i] });
+      const acts = actionsFor(ctx, i, req).sort((a, b) => b.score - a.score).slice(0, 7);
+      per.push(acts);
+    }
+    // joint scoring
+    const pairs = [];
+    const A = per[0], B = per[1] || [{ slot: 1, kind: 'pass', score: 0 }];
+    for (const a of A) for (const b of B) {
+      if (a.kind === 'switch' && b.kind === 'switch' && a.target === b.target) continue;
+      let s = a.score + b.score;
+      // do not waste a second attack on a target the first already KOs
+      for (const x of a.dealt || []) for (const y of b.dealt || []) {
+        if (x.t === y.t && !x.t.isAlly(side.active[0] || side.active[1])) {
+          if (x.d >= x.t.hp || y.d >= x.t.hp) s -= Math.min(x.d, y.d) / x.t.maxhp * 60;
+          else if (x.d + y.d >= x.t.hp) s += 35; // double target for the KO
+        }
+      }
+      if (a.id === 'helpinghand' && b.kind !== 'move') s -= 20;
+      if (b.id === 'helpinghand' && a.kind !== 'move') s -= 20;
+      pairs.push({ a, b, s });
+    }
+    const pick = softmaxPick(pairs, p => p.s, (opts && opts.temperature) || 9, rnd);
+    // mega: the slot that gains from it (megaSlot), if that slot uses a move
+    return pairChoice(side, req, pick.a, pick.b, megaSlot(battle, side, req));
+  }
+
+  // ---------- search AI (version 2) ----------
+  // For the turn to play, each side gets a short list of candidate pairs of actions (the best of the heuristic,
+  // plus Protect and a switch for each slot). Every pair of candidates of the two sides is played for real on a
+  // copy of the battle (Showdown engine, new random seed, same seed for every cell of the turn), forced switches
+  // included, optionally followed by more turns played with the quick heuristic (depth). The position reached is
+  // scored by evaluate(), which also looks further ahead with a damage race. The table of results is solved as a
+  // simultaneous-move zero-sum game (regret matching) and the choice is drawn from the resulting mixed strategy:
+  // that is what makes it Protect when the foe will hit, attack into a predictable Protect less often, etc.
+  // The idea (candidates x replies table, engine stepping, regret matching) follows the search of the mikumiku bot
+  // described by its author; the code is ours.
+  const SEARCH_DEFAULTS = { mode: 'search', depth: 1, race: 2, width: 5, iters: 400, seeds: 1, alive: 0.35, blend: 0.65, plan: 1 };
+
+  function snapshotJSON(battle) {
+    const keep = battle.__vgcSearch;
+    delete battle.__vgcSearch;
+    let j;
+    try { j = battle.toJSON(); } finally { if (keep) battle.__vgcSearch = keep; }
+    j.log = []; j.inputLog = []; j.messageLog = [];
+    return JSON.stringify(j);
+  }
+  function cloneFrom(battle, json, seed) {
+    const c = battle.constructor.fromJSON(json);
+    c.prng = new battle.prng.constructor(seed);
+    c.send = () => {};
+    // a choice already sent by the other side this turn must not be seen by the search
+    for (const s of c.sides) if (s.activeRequest) s.clearChoice();
+    return c;
+  }
+  function safeChoose(c, side, choice) {
+    let ok = false;
+    try { ok = c.choose(side.id, choice); } catch (e) { ok = false; }
+    if (!ok) { try { side.clearChoice(); side.autoChoose(); } catch (e) { /* engine will refuse */ } }
+  }
+  function commit(c) {
+    if (!c.allChoicesDone()) return false;
+    try { c.commitChoices(); } catch (e) { if (!c.ended) throw e; }
+    return true;
+  }
+  // Forced switches of both sides with the quick choice, until a move request or the end.
+  function settle(c, rnd) {
+    for (let g = 0; g < 4 && !c.ended && c.requestState === 'switch'; g++) {
+      for (const s of c.sides) {
+        const r = s.activeRequest;
+        if (!r || r.wait || s.isChoiceDone()) continue;
+        safeChoose(c, s, quickSwitches(c, s));
+      }
+      if (!commit(c)) break;
+    }
+  }
+  function playTurn(c, choices, rnd) {
+    c.sides.forEach((s, i) => { const r = s.activeRequest; if (r && !r.wait && !s.isChoiceDone()) safeChoose(c, s, choices[i]); });
+    if (!commit(c)) return;
+    settle(c, rnd);
+  }
+  function quickMoves(c, s) {
+    const pairs = scoredPairs(c, s, false);
+    return pairs.length ? pairs[0].choice : 'default';
+  }
+  function quickSwitches(c, s) {
+    const req = s.activeRequest, foes = s.foe.active.filter(alive), used = new Set();
+    return req.forceSwitch.map(must => {
+      if (!must) return 'pass';
+      let best = null, bs = -1e9;
+      for (const p of s.pokemon) {
+        if (!alive(p) || p.isActive || used.has(p)) continue;
+        const v = matchup(c, p, foes) * 50 + switchInValue(c, p, foes);
+        if (v > bs) { bs = v; best = p; }
+      }
+      if (!best) return 'pass';
+      used.add(best);
+      return 'switch ' + switchIndex(s, best);
+    }).join(', ');
+  }
+
+  // Score of the position for side 0, about -1..+1 (a won battle +-2).
+  // Material now and after a damage race of `race` turns between the active Pokemon: every active Pokemon uses its
+  // best move (simulator damage with the current boosts, abilities, items, weather, terrain, screens), in speed order
+  // with Tailwind / Trick Room / paralysis / priority; asleep or frozen Pokemon do not move; KOs are removed.
+  function evaluate(b, race, w) {
+    const ALIVE = w && w.alive !== undefined ? w.alive : 0.35, BLEND = w && w.blend !== undefined ? w.blend : 0.65;
+    if (b.ended) return b.winner === b.sides[0].name ? 2 : b.winner === b.sides[1].name ? -2 : 0;
+    const PLAN = w && w.plan !== undefined ? w.plan : 1;
+    const plan = PLAN ? PLAN * planTerm(b) / 4 : 0; // win conditions: weather, Tailwind, Trick Room turns left
+    const hp = new Map();
+    for (const s of b.sides) for (const p of s.pokemon) hp.set(p, alive(p) ? p.hp : 0);
+    const material = (s, h) => s.pokemon.reduce((t, p) => t + (h.get(p) > 0 ? ALIVE + (1 - ALIVE) * h.get(p) / p.maxhp : 0), 0);
+    const now = material(b.sides[0], hp) - material(b.sides[1], hp);
+    if (!race) return now / 4 + plan;
+    const acts = b.sides[0].active.concat(b.sides[1].active).filter(alive);
+    b.__sig = fieldSig(b);
+    const plans = new Map();
+    for (const a of acts) {
+      const foes = a.side.foe.active.filter(alive);
+      const opts = [];
+      for (const slot of a.moveSlots) {
+        const m = b.dex.moves.get(slot.id);
+        if (m.category === 'Status' || slot.pp <= 0 || slot.disabled) continue;
+        if (m.id === 'fakeout' && a.activeMoveActions > 0) continue;
+        const pr = priorityOf(b, a, m);
+        // Earthquake, Surf, Discharge... also hit the partner
+        const mate = m.target === 'allAdjacent' ? a.side.active.find(q => alive(q) && q !== a) : null;
+        const spread = isSpread(m, b, a) && foes.length + (mate ? 1 : 0) > 1;
+        const targets = isSpread(m, b, a) ? [mate ? foes.concat([mate]) : foes] : foes.map(f => [f]);
+        for (const t of targets) {
+          const hits = t.map(f => {
+            let d = estimate(b, a, f, m.id, spread) * accuracyOf(b, a, f, m);
+            if (blockedByTerrain(b, a, f, m)) d = 0;
+            if (!spread && d > 0 && redirector(b, a, f, m)) d = 0; // Lightning Rod / Storm Drain on the field
+            return { f, d, own: f === mate };
+          });
+          if (hits.some(x => x.d > 0 && !x.own)) opts.push({ pr, hits });
+        }
+      }
+      plans.set(a, opts);
+    }
+    delete b.__sig;
+    const tr = !!b.field.pseudoWeather.trickroom;
+    for (let t = 0; t < race; t++) {
+      const order = acts.filter(a => hp.get(a) > 0).map(a => {
+        let best = null, bv = 0;
+        for (const o of plans.get(a)) {
+          let v = 0;
+          for (const x of o.hits) {
+            const left = hp.get(x.f); if (left <= 0) continue;
+            const d = Math.min(x.d, left), u = d / x.f.maxhp + (x.d >= left ? 0.5 : 0);
+            v += x.own ? -1.3 * u : u; // hitting the partner counts against
+          }
+          if (v > bv) { bv = v; best = o; }
+        }
+        return { a, o: best, spe: speedOf(a) };
+      }).filter(x => x.o);
+      order.sort((x, y) => (y.o.pr - x.o.pr) || (tr ? x.spe - y.spe : y.spe - x.spe));
+      for (const { a, o } of order) {
+        if (hp.get(a) <= 0) continue;
+        if (a.status === 'slp' || a.status === 'frz') { if (t === 0) continue; }
+        const k = a.status === 'par' ? 0.875 : 1;
+        for (const x of o.hits) if (hp.get(x.f) > 0) hp.set(x.f, Math.max(0, hp.get(x.f) - x.d * k));
+      }
+      // end of turn: sandstorm, burn, poison, Salt Cure, Leech Seed, Leftovers / Black Sludge, Grassy Terrain
+      for (const a of acts) {
+        const h = hp.get(a);
+        if (h > 0) hp.set(a, Math.max(0, Math.min(a.maxhp, h + residualOf(b, a))));
+      }
+    }
+    const later = material(b.sides[0], hp) - material(b.sides[1], hp);
+    return ((1 - BLEND) * now + BLEND * later) / 4 + plan;
+  }
+
+  // HP an active Pokemon gains (+) or loses (-) at the end of a turn, as the engine does it (Champions: Salt Cure 1/16,
+  // 1/8 on Water / Steel): sandstorm 1/16 (not Rock / Ground / Steel, Sand Veil / Rush / Force, Overcoat, Safety
+  // Goggles), burn 1/16, poison 1/8, bad poison by its stage, Poison Heal, Leech Seed 1/8, Leftovers and Grassy Terrain
+  // (grounded) 1/16. Magic Guard takes no indirect damage.
+  function residualOf(b, p) {
+    const mh = p.baseMaxhp || p.maxhp, mg = p.hasAbility('magicguard');
+    let v = 0;
+    if (!mg && b.field.effectiveWeather() === 'sandstorm' && !p.hasType(['Rock', 'Ground', 'Steel'])
+      && !p.hasAbility(['sandveil', 'sandrush', 'sandforce', 'overcoat']) && p.item !== 'safetygoggles') v -= mh / 16;
+    if (p.status === 'psn' || p.status === 'tox') {
+      if (p.hasAbility('poisonheal')) v += mh / 8;
+      else if (!mg) v -= p.status === 'tox' ? mh * Math.min(15, ((p.statusState && p.statusState.stage) || 0) + 1) / 16 : mh / 8;
+    } else if (p.status === 'brn' && !mg) v -= mh / (p.hasAbility('heatproof') ? 32 : 16);
+    if (!mg && p.volatiles.saltcure) v -= mh / (p.hasType(['Water', 'Steel']) ? 8 : 16);
+    if (!mg && p.volatiles.leechseed) v -= mh / 8;
+    if (p.item === 'leftovers') v += mh / 16;
+    if (b.field.isTerrain('grassyterrain') && p.isGrounded()) v += mh / 16;
+    return Math.trunc(v);
+  }
+
+  // Regret matching on the table M (rows: side 0, columns: side 1, values for side 0). Returns the average strategies.
+  function solve(M, iters) {
+    const R = M.length, C = M[0].length;
+    const rr = new Array(R).fill(0), rc = new Array(C).fill(0), sr = new Array(R).fill(0), sc = new Array(C).fill(0);
+    const norm = (reg, n) => { let t = 0; const s = reg.map(x => { const v = Math.max(0, x); t += v; return v; }); return t > 0 ? s.map(x => x / t) : new Array(n).fill(1 / n); };
+    for (let it = 0; it < iters; it++) {
+      const pr = norm(rr, R), pc = norm(rc, C);
+      const ur = M.map(row => row.reduce((t, v, j) => t + v * pc[j], 0));
+      const uc = new Array(C).fill(0);
+      for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) uc[j] -= M[i][j] * pr[i];
+      const vr = ur.reduce((t, v, i) => t + v * pr[i], 0), vc = uc.reduce((t, v, j) => t + v * pc[j], 0);
+      for (let i = 0; i < R; i++) rr[i] = Math.max(0, rr[i] + ur[i] - vr); // regret matching+
+      for (let j = 0; j < C; j++) rc[j] = Math.max(0, rc[j] + uc[j] - vc);
+      const w = it + 1;
+      for (let i = 0; i < R; i++) sr[i] += pr[i] * w;
+      for (let j = 0; j < C; j++) sc[j] += pc[j] * w;
+    }
+    const tr = sr.reduce((a, b) => a + b, 0), tc = sc.reduce((a, b) => a + b, 0);
+    return [sr.map(x => x / tr), sc.map(x => x / tc)];
+  }
+  function drawFrom(probs, rnd) {
+    let r = rnd();
+    for (let i = 0; i < probs.length; i++) { r -= probs[i]; if (r <= 0) return i; }
+    return probs.length - 1;
+  }
+  function seedFrom(rnd) { return [1, 2, 3, 4].map(() => Math.floor(rnd() * 0x10000)); }
+
+  function candidatesOf(battle, side, width) {
+    const pairs = scoredPairs(battle, side, true);
+    const out = [], seen = new Set();
+    const add = p => { if (p && !seen.has(p.choice) && out.length < width) { seen.add(p.choice); out.push(p.choice); } };
+    const top = pairs.slice(0, Math.max(3, width - 4));
+    top.slice(0, 2).forEach(add);
+    // the team's plan (Tailwind, Trick Room, its weather...) is always tried when the quick scores say it helps
+    add(pairs.find(p => [p.a, p.b].some(x => x && PLAN_MOVES.has(x.id) && x.score > 0)));
+    top.slice(2).forEach(add);
+    // one of each kind the opponent must reckon with: Protect in each slot, a switch in each slot
+    for (let i = 0; i < 2; i++) {
+      const pick = k => k === 'protect' ? pairs.find(p => PROTECT.has((i ? p.b : p.a).id)) : pairs.find(p => (i ? p.b : p.a).kind === 'switch');
+      add(pick('protect')); add(pick('switch'));
+    }
+    pairs.forEach(add);
+    // a hit that a foe's Lightning Rod / Storm Drain would pull only while it stays in its base form: the foe's Mega
+    // Evolution would open it, so it is tried too (the foe's table then sees what Mega Evolving costs it)
+    const open = pairs.find(p => (p.a && p.a.pib) || (p.b && p.b.pib));
+    if (open && !seen.has(open.choice)) { seen.add(open.choice); out.push(open.choice); }
+    // Mega Evolution is a choice too: the two best candidates are also tried with the other Mega options (no Mega, or
+    // the other slot), so the table weighs the base form's ability (Lightning Rod...) against the Mega's stats
+    const req = side.activeRequest;
+    const can = [0, 1].filter(i => i < req.active.length && req.active[i] && req.active[i].canMegaEvo && !req.active[i].commanding);
+    if (can.length) {
+      let extra = 0;
+      for (const ch of out.slice(0, 2)) {
+        const p = pairs.find(q => q.choice === ch);
+        if (!p) continue;
+        for (const m of [-1].concat(can)) {
+          if (m === p.megaI || extra >= 3) continue;
+          const v = pairChoice(side, req, p.a, p.b, m);
+          if (!seen.has(v)) { seen.add(v); out.push(v); extra++; }
+        }
+      }
+    }
+    return out.length ? out : ['default'];
+  }
+
+  // Table of the turn for both sides; cached on the battle, so the second side to choose reads the same table.
+  function turnTable(battle, rnd, opts) {
+    ownCache(battle);
+    // the key does not change when the first side sends its choice (inputLog does): the second side reads the
+    // table made before any choice of the turn, so it never sees the other side's choice
+    // (the options are part of the key: two sides with different settings each make their own table)
+    const key = battle.turn + '|' + battle.requestState + '|' + battle.log.length + '|' + [opts.depth, opts.race, opts.width, opts.iters, opts.seeds, opts.alive, opts.blend, opts.plan].join(',');
+    const cache = battle.__vgcSearch;
+    if (cache && cache.key === key) return cache;
+    const width = opts.width;
+    const cands = battle.sides.map(s => (s.activeRequest && !s.activeRequest.wait && !s.activeRequest.forceSwitch) ? candidatesOf(battle, s, width) : [null]);
+    const json = snapshotJSON(battle);
+    const seeds = [];
+    for (let k = 0; k < opts.seeds; k++) seeds.push(seedFrom(rnd));
+    const M = cands[0].map(c0 => cands[1].map(c1 => {
+      let tot = 0;
+      for (const seed of seeds) {
+        const c = cloneFrom(battle, json, seed);
+        try {
+          playTurn(c, [c0, c1], rnd);
+          for (let d = 1; d < opts.depth && !c.ended && c.requestState === 'move'; d++) playTurn(c, c.sides.map(s => quickMoves(c, s)), rnd);
+          tot += evaluate(c, opts.race, opts);
+        } catch (e) { /* counts as 0 */ }
+      }
+      return tot / seeds.length;
+    }));
+    const strat = solve(M, opts.iters);
+    const t = { key, cands, M, strat };
+    battle.__vgcSearch = t;
+    return t;
+  }
+
+  function searchMoves(battle, side, rnd, opts) {
+    opts = Object.assign({}, SEARCH_DEFAULTS, opts);
+    const t = turnTable(battle, rnd, opts);
+    const si = battle.sides.indexOf(side);
+    const list = t.cands[si];
+    if (!list || list[0] === null) return chooseMoves(battle, side, rnd, { mode: 'heuristic' });
+    return list[drawFrom(t.strat[si], rnd)];
+  }
+
+  // Forced switches: each candidate replacement is played on a copy (the other side's switches with the quick
+  // choice, entry abilities such as Intimidate included) and the position is scored with evaluate().
+  function searchSwitches(battle, side, rnd, opts) {
+    opts = Object.assign({}, SEARCH_DEFAULTS, opts);
+    const req = side.activeRequest;
+    const bench = side.pokemon.filter(p => alive(p) && !p.isActive);
+    const slots = req.forceSwitch.map((m, i) => m ? i : -1).filter(i => i >= 0);
+    if (!bench.length || !slots.length) return chooseSwitches(battle, side, rnd);
+    const combos = [];
+    if (slots.length === 1 || bench.length === 1) for (const p of bench) combos.push([p]);
+    else for (const p of bench) for (const q of bench) if (p !== q) combos.push([p, q]);
+    if (combos.length <= 1) return chooseSwitches(battle, side, rnd);
+    ownCache(battle);
+    const si = battle.sides.indexOf(side), sign = si === 0 ? 1 : -1;
+    const json = snapshotJSON(battle), seed = seedFrom(rnd);
+    const strings = combos.map(cb => { let k = 0; return req.forceSwitch.map(m => m && cb[k] ? 'switch ' + switchIndex(side, cb[k++]) : 'pass').join(', '); });
+    const vals = strings.map(ch => {
+      const c = cloneFrom(battle, json, seed);
+      try {
+        const cs = c.sides[si], other = c.sides[1 - si];
+        safeChoose(c, cs, ch);
+        const r = other.activeRequest;
+        if (r && !r.wait && r.forceSwitch && !other.isChoiceDone()) safeChoose(c, other, quickSwitches(c, other));
+        if (!commit(c)) return -9;
+        settle(c, rnd);
+        return sign * evaluate(c, opts.race, opts);
+      } catch (e) { return -9; }
+    });
+    return strings[softmaxPick(strings.map((s, i) => i), i => vals[i] * 100, 2, rnd)];
+  }
+
+  function chooseSwitches(battle, side, rnd, opts) {
+    if (opts && opts.mode === 'search') return searchSwitches(battle, side, rnd, opts);
+    const req = side.activeRequest;
+    const foes = side.foe.active.filter(alive);
+    const used = new Set();
+    const parts = req.forceSwitch.map((must, i) => {
+      if (!must) return 'pass';
+      const cands = side.pokemon.filter((p, idx) => alive(p) && !p.isActive && idx >= req.active ? true : alive(p) && !p.isActive)
+        .filter(p => !used.has(p));
+      if (!cands.length) return 'pass';
+      const pick = softmaxPick(cands, p => matchup(battle, p, foes) * 50 + switchInValue(battle, p, foes), 6, rnd);
+      used.add(pick);
+      return 'switch ' + switchIndex(side, pick);
+    });
+    return parts.join(', ');
+  }
+
+  function supportValue(battle, p) {
+    let v = 0;
+    for (const s of p.moveSlots) {
+      if (s.id === 'fakeout') v += 0.35;
+      if (s.id === 'tailwind' || s.id === 'trickroom') v += 0.35;
+      if (REDIRECT_MOVES.has(s.id)) v += 0.3;
+      if (s.id === 'helpinghand') v += 0.1;
+    }
+    // weather setters count through the team's plan (planBonus), not here
+    if (['intimidate', 'psychicsurge', 'grassysurge', 'electricsurge', 'mistysurge'].includes(p.ability)) v += 0.25;
+    if (p.item === 'focussash') v += 0.1;
+    return v;
+  }
+
+  // Plan of a team at team preview: for each Pokemon what it sets and what it gains, against the 6 foes.
+  function previewInfo(battle, p, foes) {
+    const has = id => p.moveSlots.some(s => s.id === id);
+    const spe = q => q.storedStats.spe * (q.item === 'choicescarf' ? 1.5 : 1);
+    const me = spe(p), fs = foes.map(spe);
+    const ben = {};
+    for (const W of WEATHERS) ben[W] = wxBenefit(battle, p, W);
+    return {
+      sets: weathersSetBy(battle, p), ben,
+      tr: has('trickroom'), tw: has('tailwind'),
+      // Trick Room: foes faster than p minus foes slower (-1..1); Tailwind: foes p outspeeds only with it (0..1)
+      trGain: fs.reduce((t, f) => t + (f > me ? 1 : f < me ? -1 : 0), 0) / Math.max(1, fs.length),
+      twGain: fs.filter(f => f >= me && f < 2 * me).length / Math.max(1, fs.length),
+      helper: has('fakeout') || p.moveSlots.some(s => REDIRECT_MOVES.has(s.id)),
+      perish: has('perishsong'), trap: TRAP_AB.includes(p.ability), veil: has('auroraveil'),
+    };
+  }
+  // Bonus of a choice of 4 with its lead pair for the team's plans: the best plan fully, the next one at 30%.
+  function planBonus(info, sub, lead) {
+    const plans = [];
+    for (const W of WEATHERS) {
+      const setters = sub.filter(i => info[i].sets[W]);
+      if (!setters.length) continue;
+      let ben = 0;
+      for (const i of sub) ben += info[i].ben[W] * (setters.length === 1 && setters[0] === i ? 0.5 : 1);
+      if (ben < 0.6) continue;
+      let v = 0.5 * Math.min(ben, 2.4);
+      const leadSetter = lead.find(i => info[i].sets[W]);
+      if (leadSetter !== undefined) {
+        const partner = lead.find(i => i !== leadSetter);
+        v += (info[leadSetter].sets[W] === 'ab' ? 0.25 : 0.1) + 0.3 * Math.max(0, Math.min(1, info[partner].ben[W]));
+      }
+      plans.push(v);
+    }
+    if (sub.some(i => info[i].tr)) {
+      const g = sub.reduce((t, i) => t + info[i].trGain, 0);
+      if (g > 0.5) {
+        let v = 0.35 * Math.min(g, 3);
+        const ls = lead.find(i => info[i].tr);
+        if (ls !== undefined) v += 0.25 + (lead.some(i => i !== ls && (info[i].helper || info[i].tr)) ? 0.2 : 0);
+        plans.push(v);
+      }
+    }
+    if (sub.some(i => info[i].tw)) {
+      const g = sub.reduce((t, i) => t + info[i].twGain, 0);
+      if (g > 0.3) plans.push(0.3 * Math.min(g, 2.5) + (lead.some(i => info[i].tw) ? 0.2 : 0));
+    }
+    if (sub.some(i => info[i].sets.snowscape === 'ab') && sub.some(i => info[i].veil)) {
+      plans.push(0.6 + (lead.some(i => info[i].sets.snowscape === 'ab') ? 0.25 : 0)); // Aurora Veil in snow
+    }
+    const trappers = sub.filter(i => info[i].trap);
+    if (trappers.length && sub.some(i => info[i].perish)) {
+      // perish trap: a trapper plus Perish Song, better with a second user that is not the trapper; lead them together
+      const other = i => info[i].perish && !info[i].trap;
+      let v = 0.6 + (sub.some(other) ? 0.35 : 0);
+      if (lead.some(i => info[i].trap) && lead.some(i => info[i].perish) && lead.length === 2) v += lead.some(other) ? 0.45 : 0.2;
+      plans.push(v);
+    }
+    plans.sort((a, b) => b - a);
+    return (plans[0] || 0) + 0.3 * (plans[1] || 0);
+  }
+  function combos(n, k) {
+    const out = [], cur = [];
+    const rec = s => { if (cur.length === k) { out.push(cur.slice()); return; } for (let i = s; i < n; i++) { cur.push(i); rec(i + 1); cur.pop(); } };
+    rec(0);
+    return out;
+  }
+
+  // Team preview: "team a, b, c, d" (the first two lead). Two draws with a softmax, like a player: first the 4
+  // (match-ups of each Pokemon against the 6 foes, the foes' Mega Stone holders as their Mega; support moves; the
+  // team's plan: weather with its users, Trick Room, Tailwind, Aurora Veil in snow, perish trap; with two Mega Stones
+  // also which one Mega Evolves), then the lead pair among them (match-ups, support, the plan's lead).
+  // want (optional, a starting plan from the player's won replays): { lead: [i, j], must: [k...], mega: i } with 0-based
+  // indexes of my team. The 4 must hold lead and must (the AI fills the free places), the lead pair is lead, the Mega is
+  // mega when it holds a Mega Stone. A want that no choice of 4 can meet is ignored.
+  function chooseTeam(battle, side, rnd, want) {
+    const mine = side.pokemon, foes = side.foe.pokemon;
+    const size = Math.min(mine.length, side.activeRequest && side.activeRequest.maxChosenTeamSize || 4);
+    const rate = () => ({
+      score: mine.map(p => {
+        let s = 0;
+        for (const f of foes) {
+          const off = Math.min(1, bestHit(battle, p, f).dmg / f.maxhp);
+          const def = Math.min(1, bestHit(battle, f, p).dmg / p.maxhp);
+          s += off - 0.8 * def;
+        }
+        return s / foes.length + supportValue(battle, p) * 0.5 + SHIELD_W * shieldPreview(battle, p, mine.filter(q => q !== p), foes);
+      }),
+      info: mine.map(p => previewInfo(battle, p, foes)),
+    });
+    // my Pokemon in their base form (abilities and plans of the base form) and as Megas; the foes always as Megas.
+    // Only one Pokemon Mega Evolves, and maybe none: a Mega Stone holder can be brought for its base form's ability
+    // (Raichu with Lightning Rod in a rain mirror). For each choice of 4 the best Mega option counts.
+    const plain = withNoMega(mine, () => withMegas(battle, foes, rate)), mega = withMegas(battle, mine.concat(foes), rate);
+    const holders = mine.map((p, i) => megaOf(battle, p) ? i : -1).filter(i => i >= 0);
+    // The match-ups again in the weather my team sets by ability (Drizzle, Drought, Sand Stream, Snow Warning, also a
+    // Mega's): the engine's damage then includes it (Water x1.5 in rain, Rock Sp. Def x1.5 in sand, Ice Def x1.5 in
+    // snow...). A choice of 4 with that setter uses those match-ups; half of it when the foes can set another weather.
+    const wxOf = (i, m) => {
+      if (i !== m) return WX_SET_AB[mine[i].ability] || null;
+      const mg = megaOf(battle, mine[i]);
+      return mg ? WX_SET_AB[toId(mg.abilities[0])] || null : null;
+    };
+    const foeWx = new Set(foes.map(f => withMegas(battle, [f], () => abilityWeather(battle, f))).concat(foes.map(f => WX_SET_AB[f.ability])).filter(Boolean));
+    const inWx = {};
+    for (const i of mine.keys()) for (const m of [-1, i]) {
+      const W = wxOf(i, m);
+      if (!W || inWx[W]) continue;
+      const f0 = battle.field, w0 = f0.weather;
+      try {
+        f0.weather = W;
+        inWx[W] = { plain: withNoMega(mine, () => withMegas(battle, foes, rate)).score, mega: withMegas(battle, mine.concat(foes), rate).score };
+      } finally { f0.weather = w0; }
+    }
+    const picks = [];
+    const need = want ? [...new Set((want.lead || []).concat(want.must || []))].filter(i => i >= 0 && i < mine.length) : [];
+    let subs = combos(mine.length, size);
+    if (need.length && need.length <= size) subs = subs.filter(sub => need.every(i => sub.includes(i)));
+    const wantMega = want && holders.includes(want.mega) ? want.mega : -2;
+    for (const sub of subs) {
+      let best = null;
+      const ms = [-1].concat(holders.filter(i => sub.includes(i)));
+      for (const m of wantMega >= 0 && sub.includes(wantMega) ? [wantMega] : ms) {
+        const W = sub.map(i => wxOf(i, m)).find(Boolean);
+        const wk = W ? ([...foeWx].some(x => x !== W) ? 0.5 : 1) : 0;
+        const score = mine.map((p, i) => {
+          const s0 = (i === m ? mega : plain).score[i];
+          return wk ? (1 - wk) * s0 + wk * inWx[W][i === m ? 'mega' : 'plain'][i] : s0;
+        });
+        const info = mine.map((p, i) => (i === m ? mega : plain).info[i]);
+        const plan = planBonus(info, sub, []);
+        const o = { sub, m, score, info, plan, s: sub.reduce((t, i) => t + score[i], 0) + plan };
+        if (!best || o.s > best.s) best = o;
+      }
+      picks.push(best);
+    }
+    const pick = softmaxPick(picks, o => o.s, 0.12, rnd);
+    const { sub, score, info } = pick;
+    if (holders.some(i => sub.includes(i))) MEGA_PLAN.set(side, pick.m >= 0 ? mine[pick.m] : null); else MEGA_PLAN.delete(side);
+    const pairs = [];
+    for (let x = 0; x < sub.length; x++) for (let y = x + 1; y < sub.length; y++) {
+      const ia = sub[x], ib = sub[y], a = mine[ia], b = mine[ib];
+      let s = score[ia] + score[ib] + supportValue(battle, a) + supportValue(battle, b);
+      const fo = n => a.moveSlots.some(q => q.id === n) || b.moveSlots.some(q => q.id === n);
+      if (fo('fakeout') && (fo('tailwind') || fo('trickroom'))) s += 0.3;
+      if (a.ability === 'psychicsurge' || b.ability === 'psychicsurge') if (a.item === 'psychicseed' || b.item === 'psychicseed') s += 0.6;
+      if (a.ability === 'grassysurge' || b.ability === 'grassysurge') if (a.item === 'grassyseed' || b.item === 'grassyseed') s += 0.6;
+      s += planBonus(info, sub, [ia, ib]) - pick.plan; // what leading adds to the plan
+      pairs.push({ lead: [ia, ib], s });
+    }
+    const wl = want && want.lead && want.lead.length === 2 && want.lead[0] !== want.lead[1] && want.lead.every(i => sub.includes(i)) ? want.lead : null;
+    const lead = wl ? wl.slice() : softmaxPick(pairs, o => o.s, 0.15, rnd).lead;
+    return 'team ' + lead.concat(sub.filter(i => !lead.includes(i))).map(i => i + 1).join(', ');
+  }
+
+  g.VGCAI = { rngFrom, estimate, chooseTeam, chooseMoves, chooseSwitches, matchup, evaluate, solve, planTerm, SEARCH_DEFAULTS };
+})(typeof window !== 'undefined' ? window : globalThis);

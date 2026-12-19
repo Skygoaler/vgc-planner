@@ -1,0 +1,107 @@
+# Aggiorna i dati e pubblica il sito su GitHub Pages.
+# - ogni giorno: meta da Pikalytics e top team dei tornei: Victory Road, World Cup, pokestats, pokedata (tools/update-meta.ps1)
+# - ogni lunedi, o a mano con "full": anche dati di gioco, sprite e icone (tools/update-all.ps1)
+# - a ogni push su main: pubblica il sito com'e
+# Gira su Windows con Windows PowerShell 5.1, lo stesso ambiente degli script in tools/.
+name: Aggiorna dati e pubblica
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * *'   # tutti i giorni alle 05:17 UTC
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Aggiorna anche dati di gioco, sprite e icone (update-all)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # gli sprite originali scaricati (tools/.cache/spr) non sono nel repository: li tiene la cache di GitHub
+      - uses: actions/cache@v4
+        if: github.event_name != 'push'
+        with:
+          path: tools/.cache/spr
+          key: sprites-${{ github.run_id }}
+          restore-keys: sprites-
+
+      # paste, match e tornei finiti (tools/fetch-tournaments.ps1): non cambiano, si tengono tra un giro e l'altro
+      - uses: actions/cache@v4
+        if: github.event_name != 'push'
+        with:
+          path: tools/.cache/tournaments
+          key: tournaments-${{ github.run_id }}
+          restore-keys: tournaments-
+
+      - name: Aggiorna i dati
+        if: github.event_name != 'push'
+        # se Pikalytics non risponde il sito si pubblica lo stesso, con i dati di prima
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $full = ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.full }}' -eq 'true') -or
+                  ('${{ github.event_name }}' -eq 'schedule' -and (Get-Date).ToUniversalTime().DayOfWeek -eq 'Monday')
+          if ($full) { & .\tools\update-all.ps1 } else { & .\tools\update-meta.ps1 }
+          # spread e nature delle specie dei top team: servono al simulatore della pagina (data/sets.json)
+          & .\tools\fetch-spreads.ps1 -All
+          & .\tools\build-sets.ps1
+
+      - name: Salva i dati nuovi nel repository
+        if: github.event_name != 'push'
+        shell: powershell
+        run: |
+          # git scrive i messaggi su stderr: in PowerShell 5.1 non devono diventare errori
+          $ErrorActionPreference = 'Continue'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A data pkm items items.png index.html
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "Dati aggiornati $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC"
+            git push
+            if ($LASTEXITCODE -ne 0) { throw 'git push non riuscito' }
+          } else { 'Nessun dato cambiato' }
+          exit 0
+
+      - name: Prepara il sito
+        shell: powershell
+        run: |
+          # solo i file che servono alla pagina: niente tools/, items/, .claude/, documentazione
+          New-Item -ItemType Directory -Force _site\data | Out-Null
+          Copy-Item index.html, sw.js, manifest.webmanifest, items.png _site\
+          Copy-Item data\champions.json, data\meta.json, data\sets.json _site\data\
+          Copy-Item pkm, icons _site\ -Recurse
+          # simulatore dei matchup (Web Worker): solo i file che la pagina carica
+          New-Item -ItemType Directory -Force _site\tools\sim | Out-Null
+          Copy-Item tools\sim\worker.js, tools\sim\showdown-sim.js, tools\sim\ai.js, tools\sim\runner.js, tools\sim\LICENSE-showdown.txt _site\tools\sim\
+          New-Item -ItemType File _site\.nojekyll | Out-Null
+          "Sito: $((Get-ChildItem _site -Recurse -File).Count) file"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,10 @@
+{
+  "name": "vgc-planner-sim-build",
+  "private": true,
+  "description": "Build tools for the battle simulator bundle (development only).",
+  "type": "module",
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "ts-chacha20": "1.2.0"
+  }
+}

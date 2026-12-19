@@ -1,0 +1,11 @@
+# VGC Team Planner — Pokémon Champions, Reg M-D
+
+Pianificatore di team VGC per Pokémon Champions: meta dai tornei (Pikalytics, Victory Road, World Cup of VGC, pokestats), editor del team con punti statistica, debolezze e team del meta più minacciosi.
+
+- **Sito**: pubblicato con GitHub Pages; si può installare come app dal browser (Edge o Chrome: icona «Installa» nella barra degli indirizzi) e funziona anche offline.
+- **Dati**: il workflow `.github/workflows/pages.yml` scarica il meta ogni giorno e i dati di gioco ogni lunedì, poi ripubblica il sito.
+- **Salvataggio**: il team resta nel tuo browser (`localStorage`), come su Pokémon Showdown. Usa Importa/Esporta per farne una copia.
+
+Dati di gioco dalla mod `champions` di [Pokémon Showdown](https://github.com/smogon/pokemon-showdown) (MIT); uso e top team da [Pikalytics](https://www.pikalytics.com), top team anche da [Victory Road](https://circuit.victoryroad.pro) e dal [World Cup of VGC](https://worldcupvgc.com), tornei ufficiali, Limitless e team pubblicati da [pokestats](https://pokestats.top), risultati dei tornei ufficiali da [pokedata](https://www.pokedata.ovh/standings2/). Pokémon è un marchio di Nintendo, Game Freak e The Pokémon Company: questo è un progetto amatoriale non ufficiale.
+
+Per lo sviluppo: script dei dati in `tools/`, simulatore e IA in `tools/sim/README.md`, calcolo danni in `tools/damage/README.md`.

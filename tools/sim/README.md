@@ -1,0 +1,352 @@
+# Simulatore di battaglia (fase 4)
+
+Motore: **simulatore di Pokémon Showdown** (licenza MIT, `LICENSE-showdown.txt`), commit `71f3f31` del 16/12/2026,
+formato `[Gen 9 Champions] VGC 2026 Reg M-D` (mod `champions`: statistiche SP, paralisi 1/8, sonno 2-3 turni,
+congelamento massimo 3 turni, mosse ribilanciate, una Mega per partita).
+
+| File | Cosa fa |
+|---|---|
+| `showdown-sim.js` | simulatore impacchettato per il browser (~1,9 MB): dati gen 9 + mod champions, **senza learnset**. Globale `PS` = `{Battle, Dex, Teams, PRNG, toID, COMMIT}`. **Generato: non modificarlo a mano** |
+| `build-sim.mjs` | lo genera con esbuild; scarica il commit fissato in `tools/.cache/showdown` se manca |
+| `ai.js` | IA delle scelte (`window.VGCAI`): team preview, mosse e bersagli, cambi forzati. Due modi: **ricerca** (predefinito, «IA che prevede», versione 2) ed **euristico** (`{mode:'heuristic'}`, «IA veloce», versione 1) |
+| `runner.js` | `window.VGCSim.run(...)`: gioca N partite (opzione `ai`: un oggetto per entrambi i lati o `[latoA, latoB]`, unito a `VGCAI.SEARCH_DEFAULTS`) e riassume vittorie, lead, Pokémon portati, partite tipo con log in italiano |
+| `worker.js` | Web Worker della pagina (sezione «Matchup sfavorevoli»): importa i tre file sopra, gioca le partite che la pagina gli manda (`job.ai`: 'smart' = ricerca, altrimenti euristica; anche le partite rigiocate per log e flowchart usano la stessa IA) e riassume vittorie, lead, Pokémon portati e una partita persa con il log. Le partite che il motore non finisce sono scartate e contate |
+| `teams/` | team di esempio in formato Showdown (EVs = SP) |
+| `bench/` | **Node, solo sviluppo**: `ab.cjs` misura una nuova `ai.js` contro una copia precedente (coppie di top team a lati invertiti, `--check` per lo stato prima e dopo ogni scelta), `metrics.cjs` le metriche di comportamento. Non si pubblica |
+| `package.json` | dipendenze di build (esbuild, ts-chacha20): `node_modules/` non va pubblicato |
+
+## Uso
+```powershell
+& ".\tools\simulate.ps1" -A tools\sim\teams\sun-lpz.txt -B tools\sim\teams\lorcy.txt -N 300
+& ".\tools\simulate.ps1" -MetaA 1 -MetaB 3 -N 500 -Samples 2      # team di data/meta.json (indice da 1)
+```
+Gira in Edge headless come il calcolo danni: **Node non serve per simulare**, solo per ricostruire `showdown-sim.js`.
+Con lo stesso seed il risultato è identico. Velocità per thread: circa 12 partite al secondo con l'IA veloce, circa 1,3 con l'IA che prevede (in Node; nel browser con 4 worker circa 45 e 5 al secondo).
+
+Nella pagina: `index.html` avvia fino a 4 `new Worker('tools/sim/worker.js')` (vedi CLAUDE.md, «Matchup sfavorevoli»). I quattro file sono pubblicati con l'artefatto e copiati da `pages.yml`.
+
+Difetto di Showdown aggirato nel runner (2026-12-17): quando gli ultimi Pokémon di entrambi i lati vanno KO nella stessa
+fase di fine turno (Perish Song del perish trap di Mega Gengar, team «Kotori» di meta.json), Showdown dichiara il vincitore
+ma poi esegue comunque `endTurn` → `makeRequest('move')`, che lancia «Choices are done immediately after a request».
+`playOne` in `runner.js` ignora un'eccezione di `commitChoices` solo se `battle.ended` è già vero (il risultato è valido);
+le altre eccezioni passano. Verifica: 0 eccezioni su 300 partite contro Kotori (prima circa 1 su 50), 600 contro le altre
+tre varianti perish trap e 600 di controllo contro tutti i 200 top team, senza `fallbacks`. Il worker continua a scartare
+e contare le partite che il motore non finisce, nel caso emergano altri difetti.
+
+## Aggiornare Showdown
+`build-sim.mjs` impacchetta con `keepNames: true`: la ricerca copia le partite con `toJSON`/`fromJSON`, che scrivono i riferimenti col nome della classe (`[Pokemon:p1a]`); con i nomi minificati la copia non si rilegge.
+1. Cambia `COMMIT` in `build-sim.mjs`.
+2. `cd tools\sim; npm install` (solo la prima volta), poi `node tools/sim/build-sim.mjs`.
+3. Ripeti le verifiche qui sotto.
+
+## IA con ricerca (versione 2, predefinita dal 17/12/2026)
+L'idea viene dalla ricerca a un turno del bot «mikumiku» (pikapro-engine, MIT): il codice è nostro, senza rete neurale.
+Il bot usa una rete addestrata con 330 milioni di partite, i cui pesi non sono pubblici. Al posto della rete qui c'è la valutazione euristica.
+1. **Candidati**: per ogni lato le migliori coppie di azioni dell'IA euristica (`width` 5: le 1-2 migliori coppie più
+   una con Protect e una con un cambio per ciascun Pokémon). I cambi volontari tengono conto di chi entra (Intimidate contro
+   attaccanti fisici senza Clear Body/Defiant ecc., resistenze, velocità).
+2. **Tabella dei risultati**: ogni coppia mia contro ogni coppia avversaria (fino a 5×5) si gioca davvero sul motore di
+   Showdown, su una copia della partita (`Battle.toJSON` / `fromJSON`). La copia riceve un seed nuovo, preso dal generatore
+   dell'IA e uguale per tutte le celle: l'IA non conosce i numeri casuali della partita vera. Così Protect, Fake Out,
+   Intimidate, Tailwind, Trick Room, meteo, abilità, strumenti e brutti colpi si contano esattamente come nel gioco.
+3. **Valutazione** di ogni cella: Pokémon vivi e PS rimasti, più una **corsa ai danni di 2 turni** (`race`) calcolata coi
+   danni stimati, l'ordine di velocità (Tailwind, Trick Room, priorità, paralisi, sonno). È lo «sguardo» 2-3 turni avanti:
+   un turno giocato sul motore più due stimati.
+4. **Scelta**: la tabella è un gioco a somma zero e si risolve con *regret matching+* (400 iterazioni). L'IA estrae la
+   sua mossa dalla strategia mista: protegge quando l'avversario ha un colpo forte, ma non sempre, così non è prevedibile.
+5. Cambi forzati: ogni sostituto possibile si prova su una copia e si valuta come sopra.
+La tabella di un turno si calcola una volta e la usano entrambi i lati.
+
+### Piani di gioco (win condition), dal 18/12/2026
+Prima l'IA sceglieva i 4 Pokémon solo per matchup uno contro uno, con le Mega valutate nella forma base: un team pioggia
+portava Pelipper circa 7 volte su 10, Kotori portava Politoed 1 volta su 10, i team sabbia Tyranitar quasi mai.
+Ora `ai.js` legge dai set (open team sheet) il piano del team:
+- **meteo**: chi lo porta (abilità, anche della Mega: Charizard Mega Y con Drought; oppure la mossa) e chi ne
+  approfitta (`wxBenefit`): Swift Swim / Chlorophyll / Sand Rush / Slush Rush, STAB Acqua in pioggia e Fuoco al sole,
+  Thunder, Hurricane, Electro Shot, Solar Beam, Weather Ball, Blizzard, Roccia in sabbia e Ghiaccio in neve. Valori negativi per
+  chi ne soffre (STAB Fuoco in pioggia, danni della sabbia);
+- **Trick Room**: chi la usa e quanti avversari i miei Pokémon superano solo con lei; **Tailwind**: lo stesso col
+  doppio della velocità; **Aurora Veil** con chi porta la neve; **perish trap** (Perish Song + Shadow Tag / Arena Trap).
+
+Dove si usa:
+1. **Team preview** (vale per le due IA): prima si estraggono i 4, poi la coppia di lead, con softmax come prima. Ai 4 si
+   aggiunge il bonus del piano migliore, al lead il bonus di chi lo avvia (chi porta il meteo con chi ne approfitta,
+   chi usa Trick Room con Fake Out o Follow Me accanto). Le Mega si valutano come Mega (`withMegas`, che ripristina
+   tutto dopo). Con due Megapietre si portano entrambe, ma una sola conta come Mega.
+2. **Valutazione della ricerca** (`evaluate`, termine `planTerm`, parametro `plan: 1`): turni rimasti di meteo,
+   Tailwind e Trick Room per il lato che ne approfitta (fino a 4), più un piccolo valore per chi può ancora riportare il
+   proprio meteo. Così l'IA protegge chi porta il meteo, lo fa rientrare e prende tempo con Protect contro Tailwind e
+   Trick Room avversari.
+3. **Punteggi dell'IA veloce** (usati anche per i candidati della ricerca): le mosse meteo valgono quanto il meteo
+   aiuta il mio lato rispetto all'avversario; chi porta il meteo vale di più quando rientra; la mossa del piano
+   (Tailwind, Trick Room, meteo) è sempre tra i candidati se il punteggio dice che aiuta.
+4. Le **mosse a due turni** (Electro Shot senza pioggia, Solar Beam senza sole, Meteor Beam, Fly...) valgono metà danno
+   nelle stime, a meno che la mossa sia già in carica o ci sia la Power Herb: così l'IA vede perché Archaludon vuole la pioggia.
+
+Effetto sul team preview (40 team preview per team, contro lo stesso avversario): Pelipper 90-100% e quasi sempre in
+lead (prima 60-95%); Farigiraf 100% nei team Trick Room; Tyranitar nei team sabbia 40-80% (prima 0-5%); Ninetales-Alola
+con Aurora Veil fino al 93% (prima 10-13%); Charizard Mega Y fino al 100% nei team sole (prima 15-28%); Kotori porta Mega
+Gengar quasi sempre e Politoed (secondo Perish Song e pioggia) nel 40-53% (prima 3-18%).
+Nel simulatore i team pioggia vincono un po' meno della media con qualunque IA: con la vecchia IA 46,3%, con la nuova 44,5%
+e senza piano al preview 42,3%, su 560 partite ciascuna (± 4,1).
+
+Forza (top team distinti di `data/meta.json`, ogni coppia a lati invertiti, nuova IA contro quella del 17/12):
+- versione completa: **52,1%** su 1400 partite (± 2,6) e, dopo gli ultimi ritocchi (perish trap, Electro Shot), **52,9%** su 840 (± 3,4). Porta i piani senza giocare peggio;
+- solo la nuova IA in battaglia, preview vecchio: 55,0% su 560 (± 4,1); senza il termine `planTerm`: 53,8%;
+- solo il nuovo preview, battaglia vecchia: 47,5-49,8% su 560 a seconda della variante (± 4,1), entro il margine.
+Il preview con il piano non rende l'IA più forte contro un'altra IA, ma la rende più realistica: i giocatori veri
+portano il loro piano. È per questo che è stato fatto.
+
+### Mega o abilità della forma base (dal 18/12/2026)
+Prima l'IA megaevolveva sempre il primo Pokémon che poteva, al primo turno, e al team preview contava ogni portatore di
+Megapietra come Mega. A volte però vale di più la forma base. Esempio: in un mirror pioggia Raichu con Lightning Rod
+devia l'Electro Shot avversario lontano da Pelipper, mentre Mega Raichu X ha Electric Surge e Mega Raichu Y No Guard.
+Altri esempi sono l'Intimidate di Gyarados e di Salamence base.
+- **Redirect nelle stime**: Lightning Rod e Storm Drain in campo (anche quello del compagno dell'attaccante) deviano le
+  mosse a bersaglio singolo del loro tipo, salvo Mold Breaker, Stalwart, Propeller Tail e Snipe Shot. Valgono nelle minacce
+  (`bestHit`), nei matchup e nella corsa ai danni di `evaluate` (`redirector`).
+  Se chi devia può ancora megaevolvere in una forma senza quell'abilità, l'attacco «aperto solo dalla sua Mega» vale metà
+  invece di essere scartato. Nella ricerca è sempre tra le risposte provate, così la tabella vede quanto costa la Mega.
+- **In battaglia** (`megaSlot`, entrambe le IA): ogni turno confronta per ogni Pokémon in campo che può megaevolvere il
+  matchup contro gli avversari in campo come Mega e in forma base. Il confronto include il valore del redirect per il
+  compagno (`shieldValue`) e il meteo che porterebbe l'abilità della Mega (Charizard Mega Y).
+  Megaevolve chi guadagna di più, se guadagna. A parità la Mega è un po' favorita (+0,03), e la scelta del team preview
+  pesa ±0,1. La possibilità resta aperta: Raichu resta base accanto a Pelipper e megaevolve dopo, accanto ad Archaludon.
+  La ricerca prova anche le altre opzioni Mega (nessuna, o l'altro Pokémon) per le 2 migliori coppie di azioni, al
+  massimo 3 candidati in più.
+- **Team preview**: per ogni scelta di 4 conta la migliore tra «megaevolve X» e «nessuna Mega». La forma base usa abilità
+  e piano della forma base (`withNoMega`). Per Lightning Rod e Storm Drain si aggiunge il danno che il redirect toglie ai
+  due compagni più colpiti, nel meteo del mio team (`shieldPreview`, peso `SHIELD_W` 1).
+- Correzione: `megaOf` non dà più la Mega a un portatore quando il team ha già usato la sua Mega (`canMegaEvo === false`).
+
+Effetto (Scarlett01, pioggia con Raichu Mega Y e Golisopod Mega, contro Tantomisso, pioggia con Archaludon):
+- IA veloce, 300 partite: Raichu portato 109 volte (prima 66). Resta in forma base con la Mega disponibile per 170 turni
+  (prima 1).
+- IA che prevede, 60 partite: Raichu portato 25 volte (prima 14). Resta base per 12 turni (prima 2), poi di solito
+  megaevolve quando gli avversari elettrici non ci sono più o quando esce con Volt Switch.
+- Lightning Rod non assorbe quasi mai: gli avversari evitano l'Electro Shot sul compagno, come farebbe un giocatore.
+
+Forza (nuova IA contro quella di prima, coppie di top team distinti a lati invertiti):
+- IA che prevede: 51,2% su 840 partite (± 3,4);
+- IA veloce: 51,4% su 2000 partite (± 2,2);
+- solo team con Lightning Rod o Storm Drain (40 team distinti), IA veloce, 2000 partite: 51,1% con `SHIELD_W` 1, 51,5% con
+  0,5, 51,4% con 0.
+
+Quindi non gioca peggio, ma gioca in modo più realistico. Verifiche: le prove delle Mega «per finta» (`withMegas` su Pokémon
+in campo) non cambiano la partita. Su 335 controlli dello stato prima e dopo ogni scelta, con le due IA e tolti i campi
+`target`, non ci sono differenze. Stesso seed, stesso risultato. 0 scelte rifiutate dalla nuova IA.
+
+Parametri (`VGCAI.SEARCH_DEFAULTS`): `depth 1, race 2, width 5, iters 400, seeds 1, alive 0.35, blend 0.65, plan 1`. Provate
+anche altre scelte, 280 partite ciascuna contro i parametri predefiniti (± 5,9 punti). Nessuna gioca meglio in modo misurabile:
+- `depth 2` (un turno in più giocato sul motore): 50,0%, due volte più lenta;
+- `seeds 2`: 50,0%;
+- `race 3`: 51,4%;
+- `alive 0.6`: 49,6%;
+- `blend 0.35`: 45,4%;
+- `width 4`: 45,4%;
+- `width 3`: 44,6%.
+
+**Forza misurata** (top team di `data/meta.json`, ogni coppia giocata a lati invertiti): l'IA che prevede batte l'IA veloce
+nel **65,7%** di 560 partite (± 4,1). Costa circa 8 volte di più: 0,6-0,8 s a partita contro 0,08.
+
+Nella pagina:
+- «Tutti i team del meta» fa due fasi. Prima tutti i team con l'IA veloce (40 partite per team). Poi l'IA che prevede
+  rigioca i 10 peggiori e gli 8 migliori. Altri giri finché tra i 5 peggiori e i 5 migliori non resta una stima veloce (al
+  massimo 6 giri). Ogni scheda dice con quale IA è stata giocata.
+- Le opzioni veloci (8/12/20 team) e «Contro un team specifico» usano solo l'IA che prevede.
+
+Limiti: conosce gli spread dell'avversario (open team sheet più le spread più giocate), non le Mega prima che
+megaevolvano. Non prevede più di un turno sul motore, e la tabella copre al massimo 5 coppie per lato (più fino a 3 opzioni Mega e
+l'attacco aperto dalla Mega avversaria).
+
+### Mosse di stato e attacchi con effetto (dal 18/12/2026)
+Prima molte mosse avevano il punteggio generico di `scoreStatus` (5 o 6) e gli stati valevano 16 su qualunque bersaglio.
+Cinque cambi, uno alla volta, ognuno misurato contro la copia precedente di `ai.js`:
+1. **Immunità agli stati** (`statusBlocked`, `statusValue`): bersaglio con già uno stato, Thunder Wave su Terra,
+   Elettro contro paralisi, Fuoco contro scottatura, Veleno / Acciaio contro veleno (salvo Corrosion), polveri su Erba /
+   Overcoat / Safety Goggles, abilità (Limber, Water Veil, Insomnia, Vital Spirit, Sweet Veil e Pastel Veil anche per il
+   compagno, Purifying Salt, Comatose, Leaf Guard al sole, Good as Gold, Magic Bounce, Flower Veil), Misty Terrain ed
+   Electric Terrain (sonno, anche Yawn) sui Pokémon a terra, Safeguard, Substitute, Prankster su Buio. Covert Cloak non
+   ferma le mosse di stato, solo gli effetti secondari degli attacchi (vale nel punto 5). Will-O-Wisp vale 10 + 26 × il
+   danno fisico che il bersaglio fa al mio lato; Thunder Wave 10 + 9 per ogni confronto di velocità che cambia (niente
+   sotto Trick Room); Guts / Quick Feet / Magic Guard / Poison Heal riducono il valore.
+2. **Wide Guard e Quick Guard** (`guardValue`): per ogni avversario in campo il suo miglior attacco spread (Wide Guard)
+   o con priorità (Quick Guard: Fake Out al primo turno con il valore del tentennamento, Sucker Punch, Grassy Glide in
+   Grassy Terrain...) sui miei due Pokémon, come per Protect; condividono il contatore di Protect. Senza mosse da
+   fermare valgono −6.
+3. **Reflect, Light Screen, Aurora Veil** (`screenValue`): i colpi della categoria coperta che gli avversari in campo
+   sceglierebbero sui miei due Pokémon; Light Clay +30%; −30 se lo schermo c'è già o Aurora Veil senza neve (prima Aurora
+   Veil entrava sempre tra i candidati come «mossa del piano» anche senza neve).
+4. **Haze** (`hazeValue`: boost avversari meno i miei, i cali contano metà), **Trick / Switcheroo** (`trickValue`:
+   strumenti Choice su chi usa mosse di stato, Flame / Toxic Orb, Iron Ball, Lagging Tail; mai con Megapietre, Sticky
+   Hold, Substitute), **Coaching** (compagno fisico non ancora potenziato), **Taunt** (`tauntValue`: Trick Room e
+   Tailwind non ancora attivi, redirect, schermi, sonno; Oblivious, Aroma Veil, Mental Herb), **Yawn** (10 + 14 × la
+   minaccia del bersaglio, con le immunità del punto 1).
+5. **Attacchi con un calo sicuro** (`dropValue`): Icy Wind, Electroweb, Rock Tomb, Bulldoze: +9 per ogni confronto di
+   velocità con i miei Pokémon in campo che cambia (niente sotto Trick Room); Snarl e cali di Attacco: +12 × il danno di
+   quella categoria che il bersaglio fa al mio lato. Bloccati da Covert Cloak, Shield Dust, Clear Body e simili, Sheer
+   Force di chi attacca; Defiant / Competitive −12. **U-turn, Volt Switch, Flip Turn** (`pivotValue`): 0,4 × quanto il
+   migliore in panchina è meglio di chi esce, +10 se chi esce è in pericolo e muove per primo (massimo 30).
+
+Misure (coppie di top team distinti a lati invertiti; «team con la mossa» = team con quella mossa contro team qualsiasi):
+
+| Cambio | Forza, IA veloce, 2000 partite (± 2,2) | Team con la mossa, 2000 partite | Comportamento (nuova / vecchia) |
+|---|---|---|---|
+| 1 Immunità agli stati | 50,0% | 50,0% | mosse di stato a vuoto 25% / 39% (Toxic 4 / 19, Yawn 27 / 62); Will-O-Wisp su fisici 34 / 16, su speciali 15 / 44 |
+| 2 Wide / Quick Guard | 49,9% | 50,5% | Wide Guard 244 / 53, mosse bloccate 268 / 34, con mosse spread avversarie in campo 239 / 42; Quick Guard 3 / 0 (2 set) |
+| 3 Schermi | 50,0% | 50,4% | Aurora Veil 88 / 3, Light Screen 28 / 2, Reflect 19 / 3 |
+| 4 Haze, Trick, Coaching, Taunt, Yawn | 50,0% | 50,6% | Yawn 302 / 183; Haze con boost avversari 3 / 0, senza 11 / 22; Trick 3 / 0 |
+| 5 Cali di velocità, U-turn | 50,6% | 50,4% | attacchi di velocità che cambiano l'ordine 39 / 28; U-turn 309 / 274, Volt Switch 13 / 4 |
+
+### Precisione con i livelli di precisione ed elusione (dal 18/12/2026)
+`accuracyOf` moltiplica la precisione per il livello di precisione di chi attacca meno l'elusione del bersaglio
+(−6..+6, tabella di Showdown: +1 = 4/3, −1 = 3/4, −2 = 3/5), con tetto al 100%. Keen Eye / Mind's Eye / Illuminate
+ignorano l'elusione alzata del bersaglio, Unaware ignora i livelli dell'altro; le mosse OHKO restano escluse. Il danno
+(`estimateRaw` → `getDamage`) contava già i livelli di Atk / Def / SpA / SpD: verificato (Atk −1 ×0,68, Def −1 del
+bersaglio ×1,5, come in NCP). Misura: IA veloce, 2000 partite contro la copia precedente: **50,0%** (± 2,2), nessun crash,
+0 differenze di stato su 36.253 controlli; queste mosse sono rare nel meta, quindi cambia poco.
+
+Tutti e cinque insieme contro la versione di prima, **IA che prevede: 49,4% su 840 partite (± 3,5)**, entro il margine.
+Wide Guard 26 / 6 con 40 mosse bloccate contro 2, Toxic a vuoto 1 / 8, Aurora Veil a vuoto 2 / 6. Quindi non gioca peggio
+e sceglie in modo più realistico. Verifiche: 0 differenze nello stato della partita prima e dopo ogni scelta su
+36.000 controlli per cambio (IA veloce) e 19.290 (IA che prevede), tolti i campi `target`; stesso seed stesso risultato
+con le due IA; 0 scelte rifiutate; 0 partite interrotte.
+Banco di prova (metriche anche per abilità -ate, Weather Ball, Expanding Force e setter del meteo portati: `ate:`, `wb:`, `xf:`, `wxbr:`): `node tools/sim/bench/ab.cjs --old <copia di ai.js> --new tools/sim/ai.js --ai fast --pairs 50 --games 20 --check`
+(le due versioni nello stesso processo, tabella della ricerca separata per lato, metriche dalle scelte e dal log;
+`--teams wideguard --mix` per i team con una mossa contro team qualsiasi).
+
+### Stime come nel motore, meteo e fine turno (dal 18/12/2026)
+Domanda di partenza: il simulatore conta i boost «impliciti» del meteo, come la Difesa Speciale ×1,5 dei tipi Roccia in
+sabbia? **Il motore sì, sempre. L'IA sì quando il meteo è in campo**: le stime chiamano `getDamage` del motore, che
+applica sabbia (SpD ×1,5 Roccia), neve (Def ×1,5 Ghiaccio), pioggia e sole. Prova: Moonblast di Sylveon su Tyranitar 174
+→ 116 in sabbia; Iron Head di Excadrill su Abomasnow 194 → 132 in neve. Mancavano invece altri casi, corretti così:
+
+| # | Caso non contemplato | Correzione | Dove |
+|---|---|---|---|
+| 1 | `getDamage` non esegue gli eventi che il motore fa prima del colpo (`ModifyType` / `ModifyMove` in `useMoveInner`): Hyper Voice di Pixilate stimata Normale (20 invece di 146 su Tyranitar), Weather Ball sempre Normale da 50, Mold Breaker che non ignora Levitate / Multiscale, Infiltrator, Liquid Voice, Dragonize | la stima esegue i quattro eventi come il motore; le immunità da abilità guardano il tipo finale e `move.ignoreAbility`; Stance Change (Aegislash) rimesso a posto dopo; `battle.effectOrder` salvato e ripristinato | `estimateRaw`, `saveForm` |
+| 2 | Focus Sash (109 set nei top team) e Sturdy: un colpo da KO a PS pieni lascia 1 PS, ma l'IA contava il KO | colpo singolo a PS pieni limitato a PS − 1 (non con mosse a più colpi, Klutz, Mold Breaker su Sturdy); il secondo colpo o la fine del turno chiudono | `estimateRaw` |
+| 3 | la corsa ai danni di 2 turni ignorava la fine del turno | danno della sabbia (anche sulla Sash), scottatura, veleno e tossina, Salt Cure (1/16, 1/8 su Acqua / Acciaio come in Champions), Leech Seed, Leftovers, Grassy Terrain, Poison Heal, Magic Guard | `residualOf`, `evaluate` |
+| 4 | Earthquake, Surf, Discharge... nella corsa non colpivano il compagno | il compagno subisce il colpo e conta contro (×1,3) nella scelta della mossa | `evaluate` |
+| 5 | al team preview i matchup erano calcolati senza meteo (solo il bonus fisso di `wxBenefit`) | i matchup si ricalcolano nel meteo che il team porta con l'abilità (anche della Mega); una scelta di 4 con quel setter li usa, a metà se gli avversari possono portare un altro meteo | `chooseTeam` |
+| 6 | Expanding Force in Psychic Terrain (14 set) stimata a bersaglio singolo | da un Pokémon a terra in Psychic Terrain conta come mossa spread (bersagli, Wide Guard, corsa) | `isSpread` |
+| 7 | **difetto**: `speedOf` → `getStat` → evento `ModifySpe`, il cui `speedSort` mescola gli effetti a pari priorità con il generatore **della partita vera**: l'IA cambiava a volte i numeri casuali della partita (22 differenze di stato su 34.000 controlli con i team Expanding Force, presenti anche nella versione del 18/12 mattina) | `speedOf` usa un generatore di scorta durante `getStat` | `speedOf` |
+
+Misure (coppie di top team distinti a lati invertiti, ogni passo contro il precedente):
+
+| Passo | Forza | Comportamento (nuova / vecchia) |
+|---|---|---|
+| 1 eventi del motore | IA veloce 52,1% su 2000 (± 2,2) | Hyper Voice con abilità -ate 475 / 195; Weather Ball in pioggia 376 / 91, al sole 93 / 15 (team con meteo o -ate contro team qualsiasi, 2000 partite) |
+| 2 Sash / Sturdy | IA veloce 50,0% e 49,8% su 2000 e 1000 | |
+| 3+4 corsa ai danni | IA che prevede 49,2% su 840 (± 3,5) | (l'IA veloce non usa la corsa) |
+| 5 meteo al preview | IA che prevede 50,5% su 840 | portano il setter di neve 20 volte su 13 (prima 11), di sole 40 su 36 (prima 36) |
+| 6 Expanding Force | IA veloce 50,2% su 2000 (team con la mossa) | Expanding Force in Psychic Terrain 680 / 446 |
+| tutto, contro la versione di prima | IA che prevede 48,8% su 840 (seed 1) e 51,8% su 840 (seed 101): insieme **50,3% su 1680** (± 2,4); IA veloce 51,5% su 2000 (team meteo e -ate) | IA che prevede, seed 101: Hyper Voice con -ate 293 / 193, Weather Ball in pioggia 60 / 4, al sole 31 / 14; setter di sole portato 39 / 26 |
+
+Verifiche: 0 differenze di stato prima e dopo ogni scelta della nuova IA (35.362 controlli su tutti i team, 34.452 sui
+team Expanding Force, 18.519 con l'IA che prevede); stesso seed, stesso risultato, 0 scelte rifiutate, 0 partite interrotte.
+
+### Meteo in battaglia dai danni, Protect per prendere tempo (dal 18/12/2026, sera)
+Due buchi rimasti dalla sezione precedente:
+
+| Caso | Prima | Ora | Dove |
+|---|---|---|---|
+| mosse meteo (Rain Dance, Sunny Day, Sandstorm, Snowscape, Chilly Reception), rientro di chi porta il meteo, Mega con Drought, turni di meteo nella valutazione | bonus fisso per Pokémon (`wxBenefit`: STAB +0,5, Roccia in sabbia +0,25...) | per ogni coppia di Pokémon, il miglior colpo di ciascuno sull'altro **coi danni del motore** nel meteo nuovo meno senza meteo (pioggia / sole ×1,5 / ×0,5, SpD Roccia in sabbia, Def Ghiaccio in neve, Weather Ball, Solar Power, Sand Force, Solar Beam / Electro Shot senza carica, precisione di Thunder / Hurricane / Blizzard); in più le abilità che il danno non mostra (Swift Swim e simili, Rain Dish, Dry Skin, Protosynthesis), le mosse di stato del meteo e il danno della sabbia. Cache per partita per coppia (forma, abilità, strumento, stato, boost, meteo, campo); Cloud Nine / Air Lock = 0 | `pairWx`, `wxValue`, `weatherSwing`, `weatherTerm` |
+| Protect e il fine turno | valeva solo per la minaccia del turno | `stallValue`: un avversario che va KO a fine turno (sabbia, veleno, tossina, scottatura, Salt Cure, Leech Seed) spreca su Protect il suo ultimo attacco (+5 … +30 secondo la sua minaccia); altro danno di fine turno sugli avversari poco; il mio danno di fine turno conta contro, e se mi manda KO Protect vale −40; un turno di Tailwind, Trick Room o meteo avversari che passa +6 / +6 / fino a +8 (il mio, sprecato, al contrario) | `stallValue` in `scoreStatus` |
+
+Al team preview resta il bonus di `wxBenefit` in `planBonus`, insieme ai matchup ricalcolati nel meteo (caso 5 sopra).
+
+Misure contro la versione precedente (coppie di top team distinti a lati invertiti):
+
+| | Forza | Comportamento (nuova / vecchia) |
+|---|---|---|
+| IA veloce, tutti i team | 50,0% su 2000 (± 2,2) | Protect quando un avversario va KO a fine turno 5 / 2 (su 36 e 32 occasioni); quando vado KO io a fine turno 2 / 4; contro la Tailwind avversaria 24 / 18 |
+| IA veloce, team meteo contro team qualsiasi | 50,7% su 2000 | Protect con avversario KO a fine turno 7 / 2 (su 41 e 44); con me KO a fine turno 1 / 5 |
+| IA che prevede, tutti i team (seed 1) | 49,2% su 840 (± 3,5) | chi porta il meteo rientra per riportarlo 42 / 39 |
+| IA che prevede, team meteo (seed 101) | 49,9% su 840 | rientro di chi porta il meteo 115 / 105; Protect con avversario KO a fine turno 18 / 13, con me KO 7 / 11 |
+| insieme, IA che prevede | **49,6% su 1680** (± 2,4) | |
+
+Le mosse meteo usate in battaglia restano rare (1-5 su 840 partite: pochi set nei top team le portano). Tempo della
+ricerca invariato (248 s contro 246 s per 840 partite). Verifiche: 0 differenze di stato (35.040 controlli con l'IA
+veloce, 18.270 con l'IA che prevede: il meteo cambiato per la stima si rimette a posto), 0 scelte rifiutate, 0 partite
+interrotte. Metriche del banco: `opp:` / `prot:` (occasioni e Protect scelto: `foeDies`, `selfDies`, `foeTW`,
+`foeResid`), `wxin:` (cambi verso chi porta il meteo).
+
+### Strategia di partenza dai replay vinti (dal 18/12/2026)
+Il giocatore importa i suoi replay nella sezione Replay della pagina. Quando simula il suo team contro un avversario
+(«Contro un team» senza «Chi porti», e ogni team di «Contro il meta»), la pagina cerca le **partite vinte** con un team
+simile contro un avversario simile e passa al worker la loro scelta di partenza.
+
+- **Stesso matchup** (`VGC_RP_PLANS` in `index.html`, sezione Replay): il mio lato del replay ha almeno 4 specie del team
+  simulato (se le hanno entrambi i lati, quello col nome «Tu» del PASRS) e l'avversario almeno 4 delle 6 specie simulate.
+  La Mega conta come forma base. Ogni partita vinta conta, anche dentro un Bo3. Al massimo 3 strategie, la più vinta prima.
+- **Strategia**: i due lead (ordine dei primi ingressi, quindi anche lo slot), chi è entrato dopo (il back può mancare se
+  non è mai entrato: i posti liberi li riempie l'IA), la Mega se nel replay ha megaevoluto.
+- **Peso** (scelta dell'utente: preferenza forte, non obbligo): la partita i segue una strategia se `i % 10 < 7` (70%),
+  le strategie a turno secondo il numero di replay vinti (al massimo 5 a testa); le altre partite le sceglie l'IA. Stesso
+  seed, stesso risultato. «Chi porti» pieno ha la precedenza e spegne le strategie dei replay.
+- **IA**: `chooseTeam(battle, side, rnd, want)` con `want = {lead, must, mega}` sceglie solo tra le scelte di 4 che
+  contengono lead e must, con quella Mega, e mette in lead la coppia del replay. Il resto (chi riempie i posti liberi, la
+  Mega se il replay non la dice) resta il calcolo normale. `runner.playOne` accetta l'oggetto al posto della stringa.
+- **Risultato** (`r.rp` del worker): partite e vittorie con la strategia e con la scelta dell'IA. La pagina lo mostra come
+  prima riga di «Strategie vincenti» («Dai tuoi replay: lead …», rossa se rende 10 punti meno delle scelte dell'IA) e nella
+  nota di «Contro un team».
+
+Verifiche (18/12/2026): senza replay il risultato è identico alla versione precedente (200 partite con l'IA veloce e 20 con
+l'IA che prevede, sun-lpz contro lorcy: stessi lead, stesse vittorie, stessi turni); con due strategie (pesi 2 e 1) lo
+stesso seed dà lo stesso risultato, 140 partite su 200 seguono le strategie (94 e 46), 0 scelte rifiutate, 0 partite
+interrotte. Nella pagina, Psyspam contro AKImain (Mega Tyranitar, Excadrill, Gholdengo, Mega Staraptor...): trova la gara 2
+vinta contro Firefly Afterflare (4 specie in comune), 35 partite su 50 con Sneasler + Indeedee-F in lead e Heatran +
+Kingambit in back; nessuna strategia contro i team dei replay persi o con solo 3 specie in comune.
+
+Non è una modifica del gioco dell'IA (nessuna misura di forza da fare): cambia solo chi porta in alcune partite.
+Le mosse del primo turno dei replay non si usano: il riassunto salvato non ha il log.
+
+## Copertura delle meccaniche (18/12/2026)
+Due livelli. Il **motore** di Showdown applica tutte le regole di Champions: abilità, strumenti, Mega (una per partita),
+stati, meteo, campi, schermi, Tailwind, Trick Room, priorità. Su questo non c'è niente da modellare. L'**IA** invece decide
+le mosse, e vede un effetto solo se una di queste parti lo conta:
+1. **candidati**: i punteggi dell'IA veloce (`scoreDamaging`, `scoreStatus`, `actionsFor`, `candidatesOf`). Una mossa che
+   non entra tra le 5 coppie candidate non viene mai provata dalla ricerca;
+2. **turno sul motore**: la cella della tabella gioca davvero il turno, quindi ogni effetto di quel turno è esatto;
+3. **valutazione** (`evaluate`): Pokémon vivi e PS, corsa ai danni di 2 turni (danni di `getDamage` dopo gli eventi
+   `ModifyType` / `ModifyMove`, che includono boost, scottatura, schermi, meteo, campo, strumenti e abilità, Focus Sash e
+   Sturdy; ordine con `speedOf`, priorità, Trick Room; paralisi; sonno e congelamento solo al primo turno; danni e cure di
+   fine turno con `residualOf`; Earthquake e simili anche sul compagno), piano (`planTerm`: turni rimasti di meteo, valutato coi danni del motore in quel meteo con `wxValue`, Tailwind, Trick Room).
+
+| Area | Cosa conta l'IA | Dove | Buchi noti |
+|---|---|---|---|
+| **Abilità** | immunità (Flash Fire, Water Absorb, Levitate dal motore, Soundproof, Bulletproof, Wind Rider), Mold Breaker anche sulle abilità difensive; abilità che cambiano tipo o potenza (Pixilate, Aerilate, Refrigerate, Dragonize, Liquid Voice, Normalize); Focus Sash e Sturdy; redirect di Lightning Rod / Storm Drain; Intimidate all'ingresso; meteo e velocità da abilità; Prankster, Gale Wings, Triage; Psychic Terrain contro la priorità; abilità della Mega nel piano | `ABILITY_IMMUNE`, `estimateRaw` (eventi del motore), `redirector`, `switchInValue`, `priorityOf`, `blockedByTerrain`, `wxBenefit` | Intimidate vale solo nei cambi, non al preview oltre `supportValue`; Unaware, Good as Gold, Armor Tail / Dazzling / Queenly Majesty contro la priorità solo dal motore (non nei punteggi) |
+| **Mega** | Mega o forma base ogni turno; al preview la migliore tra «megaevolve X» e «nessuna»; redirect perso con la Mega | `megaOf`, `megaGain`, `megaSlot`, `withMegas`, `withNoMega`, `shieldValue`, `shieldPreview` | velocità della Mega dal turno dopo (motore corretto, stime del primo turno sulla forma base) |
+| **Strategia del team** | piani da set: meteo con chi lo porta e chi ne approfitta, Trick Room, Tailwind, Aurora Veil in neve, perish trap; lead che avvia il piano; mossa del piano sempre tra i candidati; lead, back e Mega dai replay vinti del giocatore contro un team simile (70% delle partite, `want`) | `previewInfo`, `planBonus`, `chooseTeam`, `planTerm`, `PLAN_MOVES` | nessun piano per campi (Psychic/Grassy Surge solo +0,25 al preview), setup (Calm Mind, Swords Dance, Dragon Dance) e schermi; al team preview la scelta dei 4 usa ancora anche il bonus fisso di `wxBenefit` (`planBonus`), oltre ai matchup ricalcolati nel meteo |
+| **Mosse di stato** | Protect (minaccia, non due di fila), Fake Out, Follow Me / Rage Powder, Helping Hand, Encore, Substitute, Parting Shot, boost su di sé, meteo, cura; stati con le immunità del bersaglio (sonno 30, scottatura sui fisici, paralisi per la velocità, veleno 16); Wide / Quick Guard, schermi, Haze, Trick, Coaching, Taunt, Yawn con un valore proprio | `scoreStatus`, `statusBlocked`, `statusValue`, `guardValue`, `screenValue`, `hazeValue`, `trickValue`, `coachingValue`, `tauntValue`, Fake Out in `actionsFor` | punteggio generico ancora per Disable, Imprison, Fake Tears, Charm, Soak, Skill Swap, Psych Up, Leech Seed, Destiny Bond (1-4 set ciascuna); Encore non vede le mosse di stato non ancora usate; Trick con strumenti Choice scelta di rado (attaccanti forti) |
+| **Controllo del danno** | Protect contro i colpi forti e per prendere tempo (avversario KO a fine turno, Tailwind / Trick Room / meteo avversari; inutile se vado KO a fine turno); Wide Guard contro gli spread e Quick Guard contro la priorità degli avversari in campo; schermi per la categoria che gli avversari usano; redirect, Intimidate nei cambi, cambi difensivi; schermi e scottatura nella corsa ai danni (via `getDamage`) | `scoreStatus`, `stallValue`, `guardValue`, `screenValue`, `switchInValue`, `quickSwitches`, `evaluate` | gli schermi valgono solo per i Pokémon in campo, non per i turni seguenti né per chi è in panchina |
+| **Controllo della velocità** | Tailwind (avversari superati solo col doppio), Trick Room (media delle velocità), turni rimasti nella valutazione; Thunder Wave e paralisi per i confronti che cambiano; Icy Wind, Electroweb, Rock Tomb, Bulldoze per i confronti che cambiano (Covert Cloak, Clear Body, Defiant); Choice Scarf, abilità meteo; priorità; U-turn / Volt Switch / Flip Turn col valore del cambio | `scoreStatus`, `statusValue`, `dropValue`, `pivotValue`, `speedTerm`, `speedPlain`, `actsFirst`, `evaluate` | Scary Face e String Shot col punteggio generico (nessun set nei top team); il calo di velocità conta solo per i Pokémon in campo |
+
+Uso nei top team (1200 set, 18/12/2026) delle mosse di stato ancora col punteggio generico: Disable 4, Fake Tears 4,
+Charm 2, Imprison 2, Leech Seed 2, Soak 1, Skill Swap 1, Psych Up 1, Destiny Bond 1. Sono i prossimi punti, uno alla
+volta e misurando (skill `/simulatore`); prima però conviene l'effetto degli schermi e dei cali sui turni seguenti.
+
+## IA euristica (versione 1, «IA veloce»)
+Ogni turno stima i danni con la formula del simulatore stesso (roll medio, senza brutto colpo), dà un punteggio a ogni
+azione (danno, KO, precisione, ordine di turno, minaccia subita, mosse di supporto: Protect, Fake Out, Tailwind,
+Trick Room, Helping Hand, Follow Me, Encore...), valuta le coppie di azioni dei due Pokémon ed estrae una scelta con
+softmax: le scelte forti sono probabili, non certe. Al team preview sceglie 4 su 6 per matchup (una sola Mega, o
+nessuna se conviene la forma base) e la coppia di lead. Vede solo ciò che vedrebbe un giocatore con open team sheet: non legge la scelta
+dell'avversario nel turno.
+
+Limiti noti (nella versione 1 da sola): non prevede il Protect avversario, cambia Pokémon solo se in pericolo, non pianifica oltre il turno
+corrente, valuta le Mega prima di megaevolvere. I risultati sono **stime di partite tra due IA**, non tra giocatori:
+riportare sempre il numero di partite.
+
+## Verifiche fatte (17/12/2026)
+- Statistiche L50 uguali a NCP (es. Sneasler Adamant 32 Atk/32 Spe: Atk 200, Spe 172).
+- Stima danni = NCP: Mega Garchomp Jolly 32 Atk Earthquake (spread) su Incineroar 32 HP/16 Def → 162 (NCP 150-176).
+- Le stime dell'IA non cambiano la partita (520 controlli su stato, log e PRNG).
+- Stesso seed → stesso risultato. 500 partite senza scelte rifiutate (`fallbacks: 0`).
+- Psychic Terrain blocca Fake Out, Psychic Seed + Unburden, Intimidate / Clear Body, Shuca Berry, Life Orb: come nel gioco.
+- IA che prevede (17/12/2026): la ricerca non cambia la partita vera. Su 634 controlli prima e dopo ogni scelta, stato e log sono uguali, tolta la cache `__vgcSearch`. Cambia solo `field.terrainState.target`, che Showdown riempie da solo al primo evento del campo; lo stesso succede con l'IA veloce. Le stesse 20 partite danno lo stesso risultato con e senza i controlli.
+- Piani di gioco (18/12/2026): il team preview con le Mega valutate come Mega non cambia la partita (60 controlli
+  sullo stato prima e dopo). La ricerca con `planTerm` non cambia la partita (216 controlli prima e dopo ogni scelta),
+  tolto `field.weatherState.target`: Showdown lo riempie da solo al primo evento del meteo, come `terrainState.target`.
+  Su 1400 partite contro l'IA del 17/12 non ci sono partite interrotte.
+- 140 partite IA che prevede contro IA veloce senza scelte rifiutate, dopo aver corretto tre casi validi per entrambe le IA: Tatsugiri dentro Dondozo (Commander) passa il turno; Helping Hand con il compagno KO punta al suo posto; "default" non è valido in una scelta di doppio e diventa "move 1".

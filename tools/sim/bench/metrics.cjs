@@ -1,0 +1,123 @@
+/* Behaviour metrics for ab.cjs: what each AI chooses (at choice time) and what the moves did (from the log). */
+'use strict';
+const FOCUS = new Set(['icywind', 'electroweb', 'rocktomb', 'bulldoze', 'snarl', 'uturn', 'voltswitch', 'fakeout', 'nuzzle', 'scaryface', 'flipturn', 'partingshot']);
+const alive = p => p && !p.fainted && p.hp > 0;
+function isPhys(b, p) {
+  let ph = 0, sp = 0;
+  for (const s of p.moveSlots) { const m = b.dex.moves.get(s.id); if (m.category === 'Physical' && m.basePower >= 50) ph++; if (m.category === 'Special' && m.basePower >= 50) sp++; }
+  return ph > sp || (ph === sp && p.storedStats.atk > p.storedStats.spa);
+}
+function inc(m, k, v) { m[k] = (m[k] || 0) + (v || 1); }
+const PROT = new Set(['protect', 'detect', 'spikyshield', 'kingsshield', 'banefulbunker', 'obstruct', 'silktrap', 'burningbulwark']);
+const WXA = { drizzle: 'raindance', drought: 'sunnyday', sandstream: 'sandstorm', snowwarning: 'snowscape' };
+// end-of-turn damage (sand, poison, bad poison, burn), simplified
+function resid(b, p) {
+  const mh = p.maxhp; if (p.hasAbility('magicguard')) return 0;
+  let d = 0;
+  if (b.field.effectiveWeather() === 'sandstorm' && !p.hasType(['Rock', 'Ground', 'Steel']) && !p.hasAbility(['sandveil', 'sandrush', 'sandforce', 'overcoat']) && p.item !== 'safetygoggles') d += mh / 16;
+  if (p.status === 'psn' && !p.hasAbility('poisonheal')) d += mh / 8;
+  if (p.status === 'tox' && !p.hasAbility('poisonheal')) d += mh * (((p.statusState && p.statusState.stage) || 0) + 1) / 16;
+  if (p.status === 'brn') d += mh / 16;
+  return Math.floor(d);
+}
+exports.atChoice = function (b, side, choice, m) {
+  const parts = choice.split(',').map(s => s.trim());
+  parts.forEach((pt, i) => {
+    const r = /^move (\d+)(?: (-?\d+))?/.exec(pt);
+    if (!r) { if (pt.startsWith('switch')) inc(m, 'c:switch'); return; }
+    const me = side.active[i]; if (!alive(me)) return;
+    const req = side.activeRequest && side.activeRequest.active[i]; if (!req) return;
+    const mv = req.moves[+r[1] - 1]; if (!mv) return;
+    const d = b.dex.moves.get(mv.id);
+    const foes = side.foe.active.filter(alive);
+    if (d.category === 'Status' || FOCUS.has(d.id)) inc(m, 'c:' + d.id);
+    // attacks whose type an ability changes (Pixilate, Aerilate, Refrigerate, Dragonize, Liquid Voice), Weather Ball
+    if (d.category !== 'Status' && ((d.type === 'Normal' && ['pixilate', 'aerilate', 'refrigerate', 'galvanize', 'dragonize'].includes(me.ability)) || (d.flags.sound && me.ability === 'liquidvoice'))) inc(m, 'ate:' + d.id);
+    if (d.id === 'weatherball') inc(m, 'wb:' + (b.field.weather || 'none'));
+    if (d.id === 'expandingforce') inc(m, 'xf:' + (b.field.isTerrain('psychicterrain') ? 'terrain' : 'none'));
+    if (d.id === 'willowisp' && r[2] && +r[2] > 0) { const t = side.foe.active[+r[2] - 1]; if (alive(t)) inc(m, 'wow:' + (isPhys(b, t) ? 'phys' : 'spec')); }
+    if (d.id === 'thunderwave' && r[2] && +r[2] > 0) { const t = side.foe.active[+r[2] - 1]; if (alive(t)) { const sl = t.getStat('spe', false, false) > me.getStat('spe', false, false) || side.foe.active.some(alive); inc(m, 'twave:' + (t.getStat('spe', false, false) >= Math.min(...side.active.filter(alive).map(p => p.getStat('spe', false, false))) ? 'faster' : 'slower')); } }
+    if (['icywind','electroweb','rocktomb','bulldoze'].includes(d.id) && !b.field.pseudoWeather.trickroom) { const sp = p => p.getStat('spe', false, false); const mine = side.active.filter(alive); const tg = (d.target === 'allAdjacentFoes' || d.target === 'allAdjacent') ? foes : (r[2] && +r[2] > 0 ? [side.foe.active[+r[2] - 1]].filter(alive) : []); const n = tg.reduce((t, f) => t + mine.filter(p => sp(f) > sp(p) && sp(f) * 2 / 3 < sp(p)).length, 0); inc(m, 'spd:' + (n ? 'turns' : 'none')); }
+    if (d.id === 'haze') inc(m, 'haze:' + (foes.some(f => Object.values(f.boosts).some(v => v > 0)) ? 'foeBoost' : 'none'));
+    if (d.id === 'wideguard') inc(m, 'wg:' + (foes.some(f => f.moveSlots.some(s => { const x = b.dex.moves.get(s.id); return x.category !== 'Status' && s.pp > 0 && (x.target === 'allAdjacentFoes' || x.target === 'allAdjacent'); })) ? 'foeSpread' : 'noSpread'));
+    if (d.id === 'quickguard') inc(m, 'qg:' + (foes.some(f => f.moveSlots.some(s => { const x = b.dex.moves.get(s.id); return x.category !== 'Status' && s.pp > 0 && x.priority > 0 && (x.id !== 'fakeout' || f.activeMoveActions === 0); })) ? 'foePrio' : 'noPrio'));
+  });
+  // weather setters by ability switched in while their weather is not up
+  parts.forEach(pt => {
+    const r = /^switch (\d+)/.exec(pt); if (!r) return;
+    const p = side.pokemon[+r[1] - 1]; if (!p) return;
+    const W = WXA[p.ability];
+    if (W) inc(m, 'wxin:' + (b.field.weather === W ? 'same' : 'new'));
+  });
+  // opportunities: Wide Guard available while a foe on the field has a spread attack
+  side.active.forEach((me, i) => {
+    if (!alive(me)) return;
+    const req = side.activeRequest && side.activeRequest.active[i]; if (!req) return;
+    const has = id => req.moves.some(x => x.id === id && !x.disabled);
+    const foes = side.foe.active.filter(alive);
+    // Protect (any protecting move) while a foe dies at the end of the turn, while I die anyway, against a foe Tailwind
+    const pm = req.moves.find(x => PROT.has(x.id) && !x.disabled);
+    if (pm && !me.volatiles.stall) {
+      const r = /^move (\d+)/.exec(parts[i] || '');
+      const chose = r && PROT.has((req.moves[+r[1] - 1] || {}).id);
+      const tag = k => { inc(m, 'opp:' + k); if (chose) inc(m, 'prot:' + k); };
+      tag('all');
+      if (foes.some(f => resid(b, f) >= f.hp)) tag('foeDies');
+      if (resid(b, me) >= me.hp) tag('selfDies');
+      if (side.foe.sideConditions.tailwind) tag('foeTW');
+      if (foes.some(f => resid(b, f) > 0)) tag('foeResid');
+    }
+    if (has('wideguard') && foes.some(f => f.moveSlots.some(s => { const x = b.dex.moves.get(s.id); return x.category !== 'Status' && s.pp > 0 && x.basePower >= 60 && (x.target === 'allAdjacentFoes' || x.target === 'allAdjacent'); }))) inc(m, 'opp:wg');
+    if (has('quickguard') && foes.some(f => f.moveSlots.some(s => { const x = b.dex.moves.get(s.id); return x.category !== 'Status' && s.pp > 0 && x.priority > 0 && (x.id !== 'fakeout' || f.activeMoveActions === 0); }))) inc(m, 'opp:qg');
+    if (has('quickguard')) inc(m, 'has:qg');
+    if (has('haze') && foes.some(f => Object.values(f.boosts).some(v => v > 0))) inc(m, 'opp:haze');
+    if (has('trick')) inc(m, 'has:trick:' + me.item);
+  });
+};
+const WASTE = /^\|(-fail|-immune|-miss|-notarget)\||\|-activate\|[^|]*\|(move: )?(Protect|Detect|Wide Guard|Quick Guard|Spiky Shield|King's Shield|Baneful Bunker|Silk Trap|Burning Bulwark|Misty Terrain|Electric Terrain|Safety Goggles)|\|-immune\|/;
+exports.atEnd = function (b, labels, M) {
+  const log = b.log;
+  for (let i = 0; i < log.length; i++) {
+    const p = log[i].split('|');
+    if (p[1] !== 'move') continue;
+    const sn = +p[2][1] - 1;
+    const id = b.dex.moves.get(p[3]).id;
+    const d = b.dex.moves.get(id);
+    if (!(d.category === 'Status' || FOCUS.has(id))) continue;
+    const m = M[labels[sn]];
+    inc(m, 'u:' + id);
+    let wasted = log[i].includes('[still]') || log[i].includes('[notarget]') || log[i].includes('[miss]');
+    let blocked = 0;
+    for (let j = i + 1; j < log.length; j++) {
+      const l = log[j];
+      if (/^\|(move|turn|upkeep|switch|cant|$)/.test(l) && !l.startsWith('|-')) break;
+      if (d.category === 'Status' && WASTE.test(l)) wasted = true;
+      if ((id === 'wideguard' || id === 'quickguard') && l.startsWith('|-activate|') && /Wide Guard|Quick Guard/.test(l)) blocked++;
+    }
+    if (wasted) { inc(m, 'w:' + id); if (process.env.DBG === id) console.log(log.slice(0, i + 2).filter(l => /Tailwind|\|turn\||Salamence/.test(l)).slice(-14).join('\n') + '\n---'); }
+  }
+  for (const l of log) {
+    const r = /^\|-activate\|p(\d)[ab]: [^|]*\|move: (Wide Guard|Quick Guard)/.exec(l);
+    if (r) inc(M[labels[+r[1] - 1]], 'blk:' + r[2]);
+  }
+  // weather setters by ability: in the team (wxteam), brought (wxbr), in the lead (wxlead)
+  const WXA = ['drizzle', 'drought', 'sandstream', 'snowwarning'];
+  b.sides.forEach((s, sn) => {
+    const m = M[labels[sn]];
+    const seen = new Set(), lead = new Set();
+    let turn = 0;
+    for (const l of log) {
+      if (l.startsWith('|turn|')) turn++;
+      const r = /^\|(switch|drag)\|p(\d)[ab]: ([^|]*)\|/.exec(l);
+      if (r && +r[2] - 1 === sn) { seen.add(r[3]); if (!turn) lead.add(r[3]); }
+    }
+    for (const p of s.pokemon) {
+      const ab = (p.set.ability || '').toLowerCase().replace(/[^a-z]/g, '');
+      if (!WXA.includes(ab)) continue;
+      inc(m, 'wxteam:' + ab);
+      if (seen.has(p.name)) inc(m, 'wxbr:' + ab);
+      if (lead.has(p.name)) inc(m, 'wxlead:' + ab);
+    }
+  });
+  if (exports.debug) exports.debug(b);
+};
