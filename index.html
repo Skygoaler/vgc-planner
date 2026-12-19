@@ -2673,7 +2673,7 @@ var READY=Promise.all([
     $('save').disabled=!d||saving||store.kind==='wait'||store.kind==='error';$('revert').disabled=!d||saving;
     /* copia nella colonna «I miei team» (comoda da mobile): stesso stato, testo solo se c'è qualcosa da dire */
     $('tl-save').disabled=$('save').disabled;
-    var tm=$('tl-msg');tm.hidden=!(d||store.kind==='error');tm.className=store.kind==='error'?'st-msg err':'st-msg dirty';
+    var tm=$('tl-msg');tm.hidden=!(d||store.kind==='error');tm.className=store.kind==='error'?'st-msg tl-msg err':'st-msg tl-msg dirty';
     tm.textContent=store.kind==='error'?'Salvataggio non disponibile: ricarica la pagina.':'Modifiche non salvate';
     if(store.kind==='wait'){m.className='st-msg';m.textContent='Collegamento al salvataggio…'}
     else if(store.kind==='error'){m.className='st-msg err';m.textContent='Non riesco a leggere il team salvato: ricarica la pagina prima di salvare.'}
@@ -2743,7 +2743,7 @@ var READY=Promise.all([
   var muFrom='';
   $('tl-save').onclick=function(){
     muFrom='list';try{$('save').click()}finally{muFrom=''}
-    var m=$('save-msg'),tm=$('tl-msg');if(/\berr\b/.test(m.className)){tm.hidden=false;tm.className='st-msg err';tm.textContent=m.textContent}
+    var m=$('save-msg'),tm=$('tl-msg');if(/\berr\b/.test(m.className)){tm.hidden=false;tm.className='st-msg tl-msg err';tm.textContent=m.textContent}
   };
   $('save').onclick=function(){
     if(pasteLink){
