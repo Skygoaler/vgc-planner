@@ -83,6 +83,9 @@ exports.atEnd = function (b, labels, M) {
     const sn = +p[2][1] - 1;
     const id = b.dex.moves.get(p[3]).id;
     const d = b.dex.moves.get(id);
+    if (d.category !== 'Status') { // damaging move into an immunity (type or ability, Levitate on a fresh Mega...)
+      for (let j = i + 1; j < log.length && log[j].startsWith('|-'); j++) if (log[j].startsWith('|-immune|')) { const one = !['allAdjacentFoes', 'allAdjacent'].includes(d.target); inc(M[labels[sn]], one ? 'imm:single' : 'imm:spread'); if (one && process.env.DBG === 'imm') console.log(log[i], log[j]); break; }
+    }
     if (!(d.category === 'Status' || FOCUS.has(id))) continue;
     const m = M[labels[sn]];
     inc(m, 'u:' + id);

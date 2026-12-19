@@ -155,9 +155,27 @@ Nella pagina:
   massimo 6 giri). Ogni scheda dice con quale IA è stata giocata.
 - Le opzioni veloci (8/12/20 team) e «Contro un team specifico» usano solo l'IA che prevede.
 
-Limiti: conosce gli spread dell'avversario (open team sheet più le spread più giocate), non le Mega prima che
-megaevolvano. Non prevede più di un turno sul motore, e la tabella copre al massimo 5 coppie per lato (più fino a 3 opzioni Mega e
+Limiti: conosce gli spread dell'avversario (open team sheet più le spread più giocate); una Mega non ancora fatta conta
+al 75% (`MEGA_P`). Non prevede più di un turno sul motore, e la tabella copre al massimo 5 coppie per lato (più fino a 3 opzioni Mega e
 l'attacco aperto dalla Mega avversaria).
+
+### Mega avversaria che megaevolve nel turno (dal 19/12/2026)
+La Mega avviene all'inizio del turno, prima delle mosse, ma l'IA stimava i colpi sulla forma base. Esempio da una partita:
+Rillaboom usava High Horsepower su Delphox (Blaze) che diventava Mega Delphox (Levitate) e la mossa andava a vuoto.
+- **Attacchi** (`scoreDamaging`): su un avversario in campo che può ancora megaevolvere (`megaOf`), danno e precisione
+  sono la media tra Mega (peso `MEGA_P` 0,75) e forma base, con `withMegas`. Conta l'abilità della Mega (Levitate,
+  Magic Bounce, Filter, Thick Fat...), i suoi tipi e le statistiche.
+- **Mosse di stato** (`foeStatusBlocked`, Yawn e stati): scartate anche se le blocca la Mega (Magic Bounce, Purifying Salt...).
+- **Minaccia** (`threatOn`): il colpo migliore di un avversario che può megaevolvere è la stessa media (Pixilate, Drought,
+  statistiche della Mega), quindi Protect e il pericolo di andare KO prima la vedono.
+- Abilità delle 88 Mega controllate: stessa abilità e stessa Megapietra in `data/champions.json` e nel motore.
+
+Effetto: team con Rillaboom (High Horsepower, Fake Out, U-turn, Protect) contro Delphox con la Megapietra in lead, IA veloce,
+60 partite: High Horsepower su Delphox al turno 1 da 33 (tutte a vuoto) a 0.
+Forza, IA veloce, top team a lati invertiti: 49,6% su 2000 partite (± 2,2) e 50,4% su 6000 (± 1,3); IA che prevede 46,3% su
+80 partite (± 11,2, solo controllo). 0 differenze di stato con `--check`, 0 crash. Nuova metrica `imm:single` / `imm:spread`
+di `metrics.cjs` (attacchi su un'immunità; `DBG=imm` stampa le righe): quasi tutti cambi di bersaglio dopo un KO o
+Pokémon bloccati da uno strumento Choice, non scelte sbagliate.
 
 ### Mosse di stato e attacchi con effetto (dal 18/12/2026)
 Prima molte mosse avevano il punteggio generico di `scoreStatus` (5 o 6) e gli stati valevano 16 su qualunque bersaglio.
@@ -315,7 +333,7 @@ le mosse, e vede un effetto solo se una di queste parti lo conta:
 
 | Area | Cosa conta l'IA | Dove | Buchi noti |
 |---|---|---|---|
-| **Abilità** | immunità (Flash Fire, Water Absorb, Levitate dal motore, Soundproof, Bulletproof, Wind Rider), Mold Breaker anche sulle abilità difensive; abilità che cambiano tipo o potenza (Pixilate, Aerilate, Refrigerate, Dragonize, Liquid Voice, Normalize); Focus Sash e Sturdy; redirect di Lightning Rod / Storm Drain; Intimidate all'ingresso; meteo e velocità da abilità; Prankster, Gale Wings, Triage; Psychic Terrain contro la priorità; abilità della Mega nel piano | `ABILITY_IMMUNE`, `estimateRaw` (eventi del motore), `redirector`, `switchInValue`, `priorityOf`, `blockedByTerrain`, `wxBenefit` | Intimidate vale solo nei cambi, non al preview oltre `supportValue`; Unaware, Good as Gold, Armor Tail / Dazzling / Queenly Majesty contro la priorità solo dal motore (non nei punteggi) |
+| **Abilità** | immunità (Flash Fire, Water Absorb, Levitate dal motore, Soundproof, Bulletproof, Wind Rider), Mold Breaker anche sulle abilità difensive; abilità che cambiano tipo o potenza (Pixilate, Aerilate, Refrigerate, Dragonize, Liquid Voice, Normalize); Focus Sash e Sturdy; redirect di Lightning Rod / Storm Drain; Intimidate all'ingresso; meteo e velocità da abilità; Prankster, Gale Wings, Triage; Psychic Terrain contro la priorità; abilità della Mega nel piano; una Mega avversaria che megaevolve nel turno conta già come Mega negli attacchi, negli stati e nella minaccia (`MEGA_P`) | `ABILITY_IMMUNE`, `estimateRaw` (eventi del motore), `redirector`, `switchInValue`, `priorityOf`, `blockedByTerrain`, `wxBenefit` | Intimidate vale solo nei cambi, non al preview oltre `supportValue`; Unaware, Good as Gold, Armor Tail / Dazzling / Queenly Majesty contro la priorità solo dal motore (non nei punteggi) |
 | **Mega** | Mega o forma base ogni turno; al preview la migliore tra «megaevolve X» e «nessuna»; redirect perso con la Mega | `megaOf`, `megaGain`, `megaSlot`, `withMegas`, `withNoMega`, `shieldValue`, `shieldPreview` | velocità della Mega dal turno dopo (motore corretto, stime del primo turno sulla forma base) |
 | **Strategia del team** | piani da set: meteo con chi lo porta e chi ne approfitta, Trick Room, Tailwind, Aurora Veil in neve, perish trap; lead che avvia il piano; mossa del piano sempre tra i candidati; lead, back e Mega dai replay vinti del giocatore contro un team simile (70% delle partite, `want`) | `previewInfo`, `planBonus`, `chooseTeam`, `planTerm`, `PLAN_MOVES` | nessun piano per campi (Psychic/Grassy Surge solo +0,25 al preview), setup (Calm Mind, Swords Dance, Dragon Dance) e schermi; al team preview la scelta dei 4 usa ancora anche il bonus fisso di `wxBenefit` (`planBonus`), oltre ai matchup ricalcolati nel meteo |
 | **Mosse di stato** | Protect (minaccia, non due di fila), Fake Out, Follow Me / Rage Powder, Helping Hand, Encore, Substitute, Parting Shot, boost su di sé, meteo, cura; stati con le immunità del bersaglio (sonno 30, scottatura sui fisici, paralisi per la velocità, veleno 16); Wide / Quick Guard, schermi, Haze, Trick, Coaching, Taunt, Yawn con un valore proprio | `scoreStatus`, `statusBlocked`, `statusValue`, `guardValue`, `screenValue`, `hazeValue`, `trickValue`, `coachingValue`, `tauntValue`, Fake Out in `actionsFor` | punteggio generico ancora per Disable, Imprison, Fake Tears, Charm, Soak, Skill Swap, Psych Up, Leech Seed, Destiny Bond (1-4 set ciascuna); Encore non vede le mosse di stato non ancora usate; Trick con strumenti Choice scelta di rado (attaccanti forti) |

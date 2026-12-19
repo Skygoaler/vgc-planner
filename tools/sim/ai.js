@@ -269,6 +269,7 @@
   }
   // The Pokemon on the field (not src, not tgt) whose Lightning Rod / Storm Drain pulls src's single-target move m
   // aimed at tgt, or null. Partners redirect too: a Lightning Rod beside the attacker pulls its own partner's move.
+  const MEGA_P = 0.75; // chance that a foe holding its Mega Stone Mega Evolves this turn
   const NO_REDIRECT_AB = ['moldbreaker', 'teravolt', 'turboblaze', 'stalwart', 'propellertail'];
   function redirector(battle, src, tgt, m) {
     if (!SINGLE_TARGET.has(m.target) || !tgt.isActive || m.id === 'snipeshot') return null;
@@ -282,7 +283,13 @@
   }
   // Expected damage on p this turn from the active foes (the most dangerous foe fully, the other at half).
   function threatOn(battle, p, foes) {
-    const hits = foes.filter(alive).map(f => bestHit(battle, f, p)).sort((a, b) => b.dmg - a.dmg);
+    const hits = foes.filter(alive).map(f => {
+      const h = bestHit(battle, f, p);
+      // a foe that can still Mega Evolve hits mostly as its Mega (Pixilate, Drought, Mega stats)
+      if (!f.isActive || !megaOf(battle, f)) return h;
+      const hm = withMegas(battle, [f], () => bestHit(battle, f, p));
+      return Object.assign({}, hm, { dmg: MEGA_P * hm.dmg + (1 - MEGA_P) * h.dmg });
+    }).sort((a, b) => b.dmg - a.dmg);
     if (!hits.length) return { dmg: 0, first: null };
     return { dmg: hits[0].dmg + (hits[1] ? hits[1].dmg * 0.5 : 0), top: hits[0] };
   }
@@ -320,7 +327,14 @@
     for (const t of targets) {
       let d = estimate(battle, me, t, m.id, spread);
       if (blockedByTerrain(battle, me, t, m)) d = 0;
-      const acc = accuracyOf(battle, me, t, m);
+      let acc = accuracyOf(battle, me, t, m);
+      // a foe that can still Mega Evolve does it before the moves: its Mega's ability, types and stats count most
+      // (Delphox: Levitate against Ground moves, Mega Clefable: Magic Bounce...)
+      const tm = !t.isAlly(me) && t.isActive ? megaOf(battle, t) : null;
+      if (tm) {
+        const [dm, am] = withMegas(battle, [t], () => [blockedByTerrain(battle, me, t, m) ? 0 : estimate(battle, me, t, m.id, spread), accuracyOf(battle, me, t, m)]);
+        d = MEGA_P * dm + (1 - MEGA_P) * d; acc = MEGA_P * am + (1 - MEGA_P) * acc;
+      }
       const frac = Math.min(1, d / Math.max(1, t.hp));
       let v = frac * 100 * (t.hp / t.maxhp > 0 ? 1 : 0);
       if (d >= t.hp) { v += 55; kills.push(t); }
@@ -419,7 +433,7 @@
     if (id === 'taunt') return { score: tauntValue(ctx, foes[targetLoc - 1], m) };
     if (id === 'yawn') {
       const t = foes[targetLoc - 1];
-      if (!alive(t) || statusBlocked(battle, me, t, m)) return { score: -10 };
+      if (!alive(t) || foeStatusBlocked(battle, me, t, m)) return { score: -10 };
       // it falls asleep at the end of next turn unless it switches out: a strong foe is worth more
       const hit = Math.max(0, ...ctx.mine.filter(alive).map(p => Math.min(1, bestHit(battle, t, p).dmg / Math.max(1, p.hp))));
       return { score: 10 + 14 * hit };
@@ -478,7 +492,7 @@
     if (m.weather || m.terrain || m.pseudoWeather) return { score: 10 };
     if (m.status || m.volatileStatus) {
       const t = foes[targetLoc - 1];
-      if (alive(t) && (m.status || m.volatileStatus === 'yawn') && statusBlocked(battle, me, t, m)) return { score: -10 };
+      if (alive(t) && (m.status || m.volatileStatus === 'yawn') && foeStatusBlocked(battle, me, t, m)) return { score: -10 };
       if (alive(t) && m.status) return { score: statusValue(battle, ctx, t, m.status) };
       return { score: 6 };
     }
@@ -662,6 +676,11 @@
     psn: ['immunity', 'pastelveil'], tox: ['immunity', 'pastelveil'], frz: ['magmaarmor'],
   };
   const ST_ALLY_AB = { slp: ['sweetveil'], psn: ['pastelveil'], tox: ['pastelveil'] };
+  // Also blocked if the foe's Mega would block it (it Mega Evolves before the moves: Magic Bounce, Purifying Salt...).
+  function foeStatusBlocked(battle, src, tgt, m) {
+    if (statusBlocked(battle, src, tgt, m)) return true;
+    return !tgt.isAlly(src) && tgt.isActive && !!megaOf(battle, tgt) && withMegas(battle, [tgt], () => statusBlocked(battle, src, tgt, m));
+  }
   function statusBlocked(battle, src, tgt, m) {
     const st = m.status || (m.volatileStatus === 'yawn' ? 'slp' : null);
     if (!st) return false;
