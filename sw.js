@@ -2,7 +2,7 @@
    - pagina e dati (index.html, data/*.json, manifest): prima la rete, poi la copia salvata;
    - immagini (pkm/, items.png, icons/) e font: prima la copia salvata, poi la rete.
    Cambia VERSION quando cambia la lista PRECACHE o la strategia. */
-var VERSION = 'v3';
+var VERSION = 'v4';
 var CACHE = 'vgc-planner-' + VERSION;
 var PRECACHE = ['./', 'index.html', 'manifest.webmanifest', 'data/champions.json', 'data/meta.json', 'data/sets.json', 'items.png', 'tools/sim/worker.js', 'tools/sim/showdown-sim.js', 'tools/sim/ai.js', 'tools/sim/runner.js', 'icons/icon-192.png'];
 
