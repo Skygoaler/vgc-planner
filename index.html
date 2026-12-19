@@ -84,6 +84,7 @@ button{font:inherit;color:inherit}
 .mbar .reg{display:inline-block;margin-right:8px;padding:3px 7px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:600 13px/1 var(--f-display);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
 /* resoconto di «Aggiorna metagame»: dietro il pulsante «i», che si accende quando c'è qualcosa da leggere */
 .upd-wrap{position:relative;display:inline-flex;align-items:center;gap:6px}
+.upd-wrap[hidden]{display:none}
 .upd-i{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:none;color:var(--ink2);cursor:pointer}
 .upd-i::before{content:"i";display:grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1.5px solid currentColor;font:700 13px/1 var(--f-body)}
 .upd-i:hover,.upd-i[aria-expanded="true"]{background:var(--accent-soft);color:var(--accent)}
@@ -99,7 +100,8 @@ button{font:inherit;color:inherit}
 </style>
 <div class="mbar">
   <span><span class="reg">Reg M-D</span><span class="age" id="meta-age">Carico i dati del meta…</span></span>
-  <span class="act"><span class="st-msg" id="meta-msg" role="status"></span><span class="upd-wrap"><button type="button" class="btn" id="meta-upd" disabled>Aggiorna metagame</button><button type="button" class="upd-i" id="upd-info" hidden aria-expanded="false" aria-controls="upd-panel" aria-label="Dettagli dell’aggiornamento" title="Dettagli dell’aggiornamento"></button><div class="upd-panel" id="upd-panel" role="dialog" aria-label="Dettagli dell’aggiornamento" hidden></div></span></span>
+  <span class="act"><span class="st-msg" id="meta-msg" role="status"></span><!-- «Aggiorna metagame» nascosto su richiesta dell'utente (19/12/2026): sul sito i dati si aggiornano da soli. Per rimetterlo togli hidden qui sotto e rimetti i testi «premi Aggiorna metagame» -->
+  <span class="upd-wrap" hidden><button type="button" class="btn" id="meta-upd" disabled>Aggiorna metagame</button><button type="button" class="upd-i" id="upd-info" hidden aria-expanded="false" aria-controls="upd-panel" aria-label="Dettagli dell’aggiornamento" title="Dettagli dell’aggiornamento"></button><div class="upd-panel" id="upd-panel" role="dialog" aria-label="Dettagli dell’aggiornamento" hidden></div></span></span>
 </div>
 
 <style>
@@ -495,7 +497,9 @@ header.mt-head p{margin-inline:auto}
 .mn-btn[aria-expanded="true"] .mn-chev{transform:translateY(3px) rotate(-135deg)}
 /* larghezza: ogni menu occupa mezza scheda (tutta su mobile) */
 .one-filt{grid-template-columns:repeat(2,minmax(0,1fr))}
-.sim-act .sim-depth{flex:0 1 calc(50% - 6px)}
+.sim-act .sim-depth{flex:0 1 400px}
+/* voci lunghe (es. Precisione): nella lista vanno a capo invece di tagliarsi */
+.mn-list .mn-opt .mn-t{white-space:normal;overflow-wrap:anywhere;line-height:1.3;padding:4px 0}
 .sim-depth .mn-btn{background:var(--surface)}
 @media (max-width:560px){.one-filt{grid-template-columns:1fr}.sim-act .sim-depth{flex-basis:100%}}
 /* punti statistica: cursore 0-32 per statistica; la riga si colora con il bonus (+) o il malus (−) della natura */
@@ -871,7 +875,7 @@ h1,h2,h3{font-style:italic}
     <details class="info"><summary>Come funziona</summary><div>
       <p>PASRS (PALKIA Academy Showdown Reporting Spreadsheet, di Bauerdad) è un foglio Google dove raccogli i link dei tuoi replay e che ne ricava le statistiche. <a href="https://devoncorppress.squarespace.com/resources/the-release-of-pasrs-7-0" target="_blank" rel="noopener">PASRS 7.0 per Champions</a>.</p>
       <p>Con «Crea il tuo PASRS» fai una copia del modello. Nella tab «Home» scrivi il tuo nome Showdown, nella tab «Replay Entries» i link dei replay. Poi incolla qui il link della tua copia e premi «Importa dal PASRS»: arrivano solo i replay nuovi.</p>
-      <p>Per leggere il foglio serve una di queste due cose: il connettore Google Sheets collegato in Claude (va bene anche con il foglio privato), oppure il foglio condiviso come «Chiunque abbia il link» (Visualizzatore).</p>
+      <p>Per leggere il foglio serve una di queste due cose: il connettore Google Sheets collegato al tuo account (va bene anche con il foglio privato), oppure il foglio condiviso come «Chiunque abbia il link» (Visualizzatore).</p>
       <p>Il link si collega al team scelto in alto: cambiando team cambia anche il PASRS. «Scollega» toglie solo quello del team scelto.</p>
       <p>Con i tuoi nomi Showdown della tab «Home», il tuo team sta a sinistra in ogni serie, con l’etichetta «Tu».</p>
     </div></details>
@@ -1378,12 +1382,8 @@ function browserHelp(){
     p.append(el('p','','I dati del meta si aggiornano da soli una volta al giorno: li scarica GitHub da Pikalytics e li pubblica qui. Se hai appena visto un torneo nuovo, ricontrolla domani.'));
     return;
   }
-  p.append(el('p','','Dal browser la pagina non può collegarsi a Pikalytics. Per scaricare dati nuovi hai due strade:'));
-  var ul=el('ul');
-  var li1=el('li');li1.append(document.createTextNode('In Claude Code, nella cartella del progetto, scrivi '),el('code','','/aggiorna-meta'),document.createTextNode(': scarica i dati, ti dice cosa è cambiato e aggiorna questa pagina.'));
-  var li2=el('li','','Installa la pagina come app sul PC: lì questo pulsante scarica i dati da solo.');
-  ul.append(li1,li2);p.appendChild(ul);
-  var act=el('div','bar-act');act.appendChild(copyBtn('/aggiorna-meta','Copia il comando'));
+  p.append(el('p','','Dal browser la pagina non può collegarsi a Pikalytics: i dati nuovi arrivano con il prossimo aggiornamento della pagina.'));
+  var act=el('div','bar-act');
   var ins=DESK&&DESK.install;
   if(ins)ins.state().then(function(s){
     if(s==='available'){var b=el('button','btn pri','Installa come app');b.type='button';b.onclick=function(){ins.request().then(function(r){if(r==='installed')metaMsg('App installata: aprila dalle tue app e premi di nuovo «Aggiorna metagame».')},function(){})};act.appendChild(b)}
@@ -1418,7 +1418,7 @@ function desktopUpdate(){
         metaMsg('Meta aggiornato: uso, supporti, core e top team ricalcolati. I matchup simulati vanno rifatti con «Ricalcola».');
         var p=panel();p.appendChild(el('p','','Cosa dice lo script:'));
         var ul=el('ul');(r.stdout||'').split(/\r?\n/).filter(function(x){return x.trim()}).slice(0,16).forEach(function(x){ul.appendChild(el('li','',x.trim()))});p.appendChild(ul);
-        p.appendChild(el('p','note','I dati nuovi sono su questo PC. Per aggiornare anche la pagina online scrivi /aggiorna-meta in Claude Code.'));
+        p.appendChild(el('p','note','I dati nuovi sono su questo PC. La pagina online li avrà con il prossimo aggiornamento.'));
       });
     });
   }).catch(function(e){
@@ -1457,7 +1457,7 @@ var READY=Promise.all([
   D=r[0];
   document.getElementById('meta-upd').disabled=false;
   if(validMeta(r[1]))setMeta(r[1],'file');
-  else document.getElementById('meta-age').textContent='Non riesco a leggere data/meta.json: premi «Aggiorna metagame».';
+  else document.getElementById('meta-age').textContent='Non riesco a leggere i dati del meta: ricarica la pagina.';
   initDesktop();
   return D;
 });
@@ -2128,7 +2128,7 @@ var READY=Promise.all([
   function noteStale(){
     var n=$('calc-note');n.className='calc-note';
     if(sim&&sim.tid===teams[active].id){n.textContent='Simulazione in corso. Puoi continuare a usare la pagina.';return}
-    if(!META){n.textContent='Dati del meta non disponibili: premi «Aggiorna metagame» nella scheda Meta.';return}
+    if(!META){n.textContent='Dati del meta non disponibili: ricarica la pagina.';return}
     if(!lastCalc&&sim){n.textContent='È in corso la simulazione di «'+sim.name+'»: quando finisce potrai simulare anche questo team.';return}
     if(!lastCalc){n.textContent=team.length?'':'Aggiungi almeno 4 Pokémon per simulare i matchup.';return}
     var d=new Date(lastCalc.at);var when=d.toLocaleDateString('it-IT')+' alle '+d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
@@ -2184,7 +2184,7 @@ var READY=Promise.all([
   function oneFiltered(){return oneTeams().filter(function(e){return (!one.arch||(e.t.arch||[]).indexOf(one.arch)>-1)&&one.pk.every(function(id){return oneHas(e,id)})})}
   function drawOneList(){
     var box=$('one-list'),ch=$('one-chips');box.textContent='';ch.textContent='';
-    if(!D||!META){$('one-count').textContent='Dati del meta non disponibili: premi «Aggiorna metagame» nella scheda Meta.';oneBtn();return}
+    if(!D||!META){$('one-count').textContent='Dati del meta non disponibili: ricarica la pagina.';oneBtn();return}
     one.pk.forEach(function(id){var n=nameOf(id),b=el('button');b.type='button';b.setAttribute('aria-label','Togli '+n+' dal filtro');b.append(sprById(id,''),document.createTextNode(n),el('b','','×'));b.onclick=function(){one.pk=one.pk.filter(function(x){return x!==id});drawOneList();$('one-pk').focus()};ch.appendChild(b)});
     var L=oneFiltered(),MAX=40;
     if(one.key&&!L.some(function(e){return e.key===one.key}))one.key=null;
@@ -2320,9 +2320,8 @@ var READY=Promise.all([
     if(one.src==='meta'){var e=one.key&&oneTeams().filter(function(x){return x.key===one.key})[0];return e?Promise.resolve({e:e,warn:[]}):Promise.reject('Scegli un team dalla lista.')}
     var v=$('one-text').value.trim(),lk=v.match(PASTE_RE),p;
     if(lk){
-      if(!canRunPaste())return Promise.reject('Da qui non posso aprire il link: funziona nell’app desktop del planner. Nel browser incolla il testo del paste.');
-      $('one-note').textContent='Leggo il paste con leggi-paste…';
-      p=readPasteText(lk[1]).then(function(txt){$('one-text').value=txt.trim();return txt});
+      $('one-note').textContent='Leggo il paste…';
+      p=readPasteText(lk[1]).then(function(txt){$('one-text').value=txt.trim();return txt},function(e){throw 'Non sono riuscito a leggere il paste: '+String(e&&e.message||e).slice(0,200)+'.'});
     }else p=Promise.resolve(v);
     return p.then(function(txt){
       var r=parseTeam(txt),warn=r.errs.slice(),sets=[];
@@ -2675,13 +2674,37 @@ var READY=Promise.all([
   }
   /* false se il browser non scrive (memoria piena, salvataggio bloccato): in quel caso non si dice «salvato» */
   function saveLocal(){try{localStorage.setItem(LS,JSON.stringify({teams:JSON.parse(savedJSON)}));return true}catch(e){return false}}
-  /* link pokepast.es incollato: al salvataggio lo legge tools/read-paste.ps1 (lo script della skill leggi-paste),
-     il testo Showdown che restituisce sostituisce il link nel riquadro e diventa il team salvato. Serve l'app desktop:
-     dal browser la pagina non può aprire altri siti. */
+  /* link pokepast.es incollato: la pagina legge subito <link>/json (pokepast.es permette CORS) e il testo Showdown
+     prende il posto del link nel riquadro, come un testo incollato. Se il browser non può (CSP dell'artefatto, rete),
+     nell'app desktop lo legge tools/read-paste.ps1 al salvataggio. */
   var pasteLink=null,PASTE_RE=/^(?:https?:\/\/)?(?:www\.)?pokepast\.es\/([A-Za-z0-9]+)\/?(?:raw|json)?\/?$/i;
-  function canRunPaste(){return !!(DESK&&DESK.fs&&DESK.childProcess)}
-  /* legge un paste di pokepast.es con tools/read-paste.ps1 (solo nell'app desktop): restituisce il testo Showdown */
+  function canDeskPaste(){return !!(DESK&&DESK.fs&&DESK.childProcess)}
+  /* scarica il paste da pokepast.es: {title, author, notes, paste} */
+  function fetchPaste(code){
+    var ac=typeof AbortController==='function'?new AbortController():null,tm=ac&&setTimeout(function(){ac.abort()},15000);
+    return fetch('https://pokepast.es/'+encodeURIComponent(code)+'/json',ac?{signal:ac.signal}:{}).then(function(r){
+      if(r.status===404)throw new Error('NOTFOUND');
+      if(!r.ok)throw new Error('pokepast.es risponde '+r.status);
+      return r.json();
+    }).then(function(j){
+      if(!j||typeof j.paste!=='string')throw new Error('pokepast.es non ha restituito un team');
+      return j;
+    }).finally(function(){if(tm)clearTimeout(tm)});
+  }
+  /* avviso se il paste dichiara un altro formato (riga «Format: …» nelle note) */
+  function pasteFmtWarn(j){var f=j&&typeof j.notes==='string'&&j.notes.match(/Format:\s*(\S+)/i);return f&&!/regmd/i.test(f[1])?' Attenzione: il paste è per un altro formato ('+f[1]+').':''}
+  var pasteInfo=null;
+  /* testo Showdown del paste: prima dal browser, poi (app desktop) con tools/read-paste.ps1 */
   function readPasteText(code){
+    pasteInfo=null;
+    return fetchPaste(code).then(function(j){pasteInfo=j;return j.paste},function(e){
+      if(String(e&&e.message)==='NOTFOUND')throw new Error('il paste non esiste su pokepast.es: controlla il link');
+      if(canDeskPaste())return deskPasteText(code);
+      throw new Error('pokepast.es non risponde (link sbagliato o sito non raggiungibile da qui). Controlla il link, oppure aprilo e incolla il testo del team');
+    });
+  }
+  /* legge un paste di pokepast.es con tools/read-paste.ps1 (solo nell'app desktop): restituisce il testo Showdown */
+  function deskPasteText(code){
     var dir=projDir().replace(/[\\\/]+$/,''),url='https://pokepast.es/'+code,out=dir+'\\tools\\.cache\\paste.txt';
     return deskAccess().then(function(s){
       if(s!=='granted')throw new Error(deskNoAccess()||'EPERM');
@@ -2696,11 +2719,11 @@ var READY=Promise.all([
   }
   function resolvePaste(){
     var m=$('io-msg');
-    saving=true;refreshBar();m.textContent='Leggo il paste con leggi-paste…';
+    saving=true;refreshBar();m.textContent='Leggo il paste…';
     return readPasteText(pasteLink).then(function(txt){
       var res=parseTeam(txt);if(!res.sets.length)throw new Error('nel paste non ho trovato Pokémon');
       $('io-text').value=txt.trim();pasteLink=null;team=res.sets;sel=-1;saving=false;renderTeam();
-      m.textContent='Paste letto: '+res.sets.length+' Pokémon.'+(res.errs.length?' Avvisi: '+res.errs.join(' '):'');
+      m.textContent='Paste letto: '+res.sets.length+' Pokémon.'+pasteFmtWarn(pasteInfo)+(res.errs.length?' Avvisi: '+res.errs.join(' '):'');
       return true;
     }).catch(function(e){
       saving=false;refreshBar();var s=String(e&&e.message||e);
@@ -2710,7 +2733,6 @@ var READY=Promise.all([
   }
   $('save').onclick=function(){
     if(pasteLink){
-      if(!canRunPaste()){$('io-msg').textContent='Da qui non posso aprire il link: aprilo nell’app desktop del planner, oppure incolla il testo del paste o chiedi a Claude con /leggi-paste.';return}
       resolvePaste().then(function(ok){if(ok)doSave()});return;
     }
     doSave();
@@ -2769,16 +2791,27 @@ var READY=Promise.all([
   $('io-copy').onclick=function(){var t=exportTeam(),m=$('io-msg');$('io-text').value=t;try{navigator.clipboard.writeText(t).then(function(){m.textContent='Team copiato.'},function(){m.textContent='Seleziona il testo e copialo.'})}catch(e){m.textContent='Seleziona il testo e copialo.'}};
   /* incolla e basta: il testo (paste di pokepast.es o export di Showdown) sostituisce il team appena è leggibile; il salvataggio resta al pulsante */
   var ioT=null;
-  $('io-text').addEventListener('input',function(){clearTimeout(ioT);ioT=setTimeout(importText,350)});
-  function importText(){
-    var m=$('io-msg'),v=$('io-text').value.trim(),lk=v.match(PASTE_RE);
+  $('io-text').addEventListener('input',function(){clearTimeout(ioT);ioT=setTimeout(function(){importText()},350)});
+  var ioSeq=0;
+  function importText(extra){
+    var m=$('io-msg'),v=$('io-text').value.trim(),lk=v.match(PASTE_RE);extra=typeof extra==='string'?extra:'';
     pasteLink=lk?lk[1]:null;refreshBar();
-    if(lk){m.textContent=canRunPaste()?'Link del paste pronto: premi il pulsante di salvataggio e lo leggo con leggi-paste.':'Da qui non posso aprire il link: funziona nell’app desktop del planner. Nel browser incolla il testo del paste, oppure mandami il link in chat e lo leggo con /leggi-paste.';return}
+    if(lk){
+      m.textContent='Leggo il paste…';var code=lk[1],seq=++ioSeq;
+      readPasteText(code).then(function(txt){
+        if(seq!==ioSeq||pasteLink!==code)return;
+        $('io-text').value=txt.trim();pasteLink=null;refreshBar();importText(pasteFmtWarn(pasteInfo));
+      },function(e){
+        if(seq!==ioSeq||pasteLink!==code)return;
+        m.textContent=canDeskPaste()?'Link del paste pronto: premi il pulsante di salvataggio e lo leggo.':'Non sono riuscito a leggere il paste: '+String(e&&e.message||e).slice(0,200)+'.';
+      });
+      return;
+    }
     if(!v||!D||v===exportTeam().trim())return;
     var r=parseTeam(v);
     if(!r.sets.length){m.textContent=/pokepast\.es/i.test(v)?'Questo link non sembra un paste: deve essere https://pokepast.es/<codice>.':'Nessun Pokémon riconosciuto.'+(r.errs.length?' '+r.errs.join(' '):'');return}
     team=r.sets;sel=-1;renderTeam();
-    m.textContent='Caricati '+r.sets.length+' Pokémon'+(r.sets.length<6?' (mancano '+(6-r.sets.length)+')':'')+': premi il pulsante di salvataggio per tenerli, o annulla.'+(r.errs.length?' Avvisi: '+r.errs.join(' '):'');
+    m.textContent='Caricati '+r.sets.length+' Pokémon'+(r.sets.length<6?' (mancano '+(6-r.sets.length)+')':'')+': premi il pulsante di salvataggio per tenerli, o annulla.'+extra+(r.errs.length?' Avvisi: '+r.errs.join(' '):'');
   }
 
   /* --- caricamento --- */
@@ -3253,7 +3286,7 @@ var READY=Promise.all([
       }).then(check);
     });
   }
-  var CONN_MSG={server_not_connected:'il connettore Google Sheets non è collegato (claude.ai → Impostazioni → Connettori)',needs_reauth:'ricollega Google Sheets in claude.ai → Impostazioni → Connettori',not_in_manifest:'non hai consentito a questa pagina di usare Google Sheets',approval_required:'serve il tuo consenso per Google Sheets: premi di nuovo e consenti',selection_required:'scegli quale connettore Google Sheets usare, quando Claude lo chiede',blocked_by_policy:'Google Sheets non è disponibile per questa pagina',tool_error:'Google Sheets non riesce a leggere il foglio: controlla il link e che ci sia la tab «Replay Entries»',held_export:'i connettori non funzionano in questa vista'};
+  var CONN_MSG={server_not_connected:'il connettore Google Sheets non è collegato: collegalo nelle impostazioni dei connettori',needs_reauth:'ricollega Google Sheets nelle impostazioni dei connettori',not_in_manifest:'non hai consentito a questa pagina di usare Google Sheets',approval_required:'serve il tuo consenso per Google Sheets: premi di nuovo e consenti',selection_required:'scegli quale connettore Google Sheets usare, quando ti viene chiesto',blocked_by_policy:'Google Sheets non è disponibile per questa pagina',tool_error:'Google Sheets non riesce a leggere il foglio: controlla il link e che ci sia la tab «Replay Entries»',held_export:'i connettori non funzionano in questa vista'};
   var CSV_MSG={private:'il foglio è privato: condividilo come «Chiunque abbia il link» (Visualizzatore)',notfound:'foglio non trovato: controlla il link',blocked:'da qui la pagina non può aprire Google Sheets'};
   function csvMsg(code){if(code==='blocked'&&deskNoAccess())return deskNoAccess().replace(/\.$/,'');return CSV_MSG[code]||'lettura del foglio non riuscita'}
   /* una tab: prima il connettore, poi il CSV. Errore = {why:[motivi]} */
@@ -3287,7 +3320,7 @@ var READY=Promise.all([
         if(!jobs.length){btn.disabled=false;psStatus();pmsg(tpl?'Questo è il modello vuoto del PASRS: fai File → Crea una copia, aggiungi i tuoi replay e collega la copia.':'Nel tuo PASRS non ci sono ancora link di replay (tab «Replay Entries»).');return}
         return runJobs(jobs,pmsg,tid).then(function(x){
           btn.disabled=false;var t=report(x);
-          if(x.blocked)t.push(deskNoAccess()?deskNoAccess()+' Intanto puoi incollare il testo dei replay nel riquadro sopra.':'Alcuni replay non si aprono da qui: importali dall’app desktop o incollane il testo nel riquadro sopra.');
+          if(x.blocked)t.push(deskNoAccess()?deskNoAccess()+' Intanto puoi incollare il testo dei replay nel riquadro sopra.':'Alcuni replay non si aprono da qui: incollane il testo nel riquadro sopra.');
           if(!x.ok&&!x.errs.length&&!x.blocked)t=['Nessun replay nuovo: i '+jobs.length+' link del PASRS sono già importati.'];
           psStatus();pmsg(t.join(' '),x.blocked||x.errs.length?'err':'');if(x.blocked)permBtn($('ps-msg'));
         });
