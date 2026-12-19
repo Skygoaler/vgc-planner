@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VGC Team Planner</title>
-<meta name="claude:search" content="Pianificatore di team VGC per Pokémon Champions, Regulation Set M-D. La scheda Meta mostra i Pokémon più usati, supporti e core ricavati dai dati, gli archetipi e i top team dei tornei. In I miei team si gestiscono più team come nel teambuilder di Showdown, con import ed export, e un simulatore di battaglia gioca molte partite contro i top team per mostrare i matchup peggiori e migliori con la percentuale di vittoria, oppure contro un team specifico. La scheda Replay importa replay di Showdown (anche dal proprio foglio PASRS di Google Sheets) e mostra le serie Bo3 con i due team affiancati e chi ha vinto. Stile da grafica di torneo con fascia azzurra, simile a Pikalytics.">
+<meta name="claude:search" content="Pianificatore di team VGC per Pokémon Champions, Regulation Set M-D. La scheda Meta mostra i Pokémon più usati, supporti e core ricavati dai dati, gli archetipi e i top team dei tornei. In I miei team si gestiscono più team come nel teambuilder di Showdown, con import ed export, e un simulatore di battaglia gioca molte partite contro i top team per mostrare i matchup peggiori e migliori con la percentuale di vittoria, oppure contro un team specifico. La scheda Replay importa replay di Showdown (anche dal proprio foglio PASRS di Google Sheets) e mostra le serie Bo3 con i due team affiancati e chi ha vinto. Stile da grafica di torneo con fascia azzurra.">
 <script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1a8fe6">
@@ -938,6 +938,10 @@ function toId(s){return String(s).toLowerCase().replace(/[^a-z0-9]/g,'')}
 function img(file,alt,c){var i=document.createElement('img');i.className='sp'+(c?' '+c:'');i.src=file;i.alt=alt||'';i.loading='lazy';i.decoding='async';i.onerror=function(){i.style.visibility='hidden'};return i}
 function sprById(id,alt){return img('pkm/'+id+'.png',alt==null?'':alt)}
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+/* porta in vista una voce scorrendo solo la sua lista: scrollIntoView farebbe scorrere anche la pagina
+   (all'apertura la lista sta ancora in fondo a <body> e la pagina saltava in fondo) */
+function listScroll(it){var ul=it&&it.parentNode;if(!ul||ul.hidden)return;var u=ul.getBoundingClientRect(),r=it.getBoundingClientRect();
+  if(r.top<u.top)ul.scrollTop-=u.top-r.top;else if(r.bottom>u.bottom)ul.scrollTop+=r.bottom-u.bottom}
 /* --- menu a tendina della pagina: un solo stile per tutti (righe da 48 px, sprite da 40 px nella lista e 36 px nel pulsante) ---
    mselect(<select>, {pk:true}) mette un pulsante al posto del <select>, che resta nascosto e tiene valore ed evento change:
    il codice che riempie le opzioni o cambia .value non cambia. La lista sta in <body>: il clip-path delle .card non la taglia.
@@ -968,7 +972,7 @@ function mselect(sel,opt){
     });
     mark();
   }
-  function mark(){Array.prototype.forEach.call(ul.children,function(li,k){li.classList.toggle('hi',k===act)});var c=ul.children[act];if(c){ul.setAttribute('aria-activedescendant',c.id);c.scrollIntoView({block:'nearest'})}else ul.removeAttribute('aria-activedescendant')}
+  function mark(){Array.prototype.forEach.call(ul.children,function(li,k){li.classList.toggle('hi',k===act)});var c=ul.children[act];if(c){ul.setAttribute('aria-activedescendant',c.id);listScroll(c)}else ul.removeAttribute('aria-activedescendant')}
   function place(){if(ul.hidden)return;var r=btn.getBoundingClientRect(),w=Math.max(r.width,opt.pk?220:180),x=Math.min(r.left,document.documentElement.clientWidth-w-8),below=innerHeight-r.bottom,h=Math.min(ul.scrollHeight,320),up=below<h+12&&r.top>below;
     ul.style.width=w+'px';ul.style.left=(Math.max(8,x)+scrollX)+'px';ul.style.top=(up?r.top-h-4:r.bottom+4)+scrollY+'px'}
   function open(){if(sel.disabled)return;if(mselect.cur&&mselect.cur!==api)mselect.cur.close();mselect.cur=api;ul.hidden=false;btn.setAttribute('aria-expanded','true');act=sel.selectedIndex;build();place();ul.focus({preventScroll:true})}
@@ -1005,7 +1009,7 @@ function fmtN(n){return Number(n).toLocaleString('it-IT')}
 function fmtDay(s){var m=String(s).match(/^(\d{4})-(\d\d)-(\d\d)/);return m?new Date(+m[1],m[2]-1,+m[3]).toLocaleDateString('it-IT'):''}
 function fmtLong(iso){var d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('it-IT',{day:'numeric',month:'long',year:'numeric'})}
 
-/* --- dati: data/champions.json (gioco) e data/meta.json (Pikalytics, scritto da tools/update-meta.ps1) --- */
+/* --- dati: data/champions.json (gioco) e data/meta.json (siti dei tornei, scritto da tools/update-meta.ps1) --- */
 var D=null,META=null,metaFrom='file',metaHooks=[];
 function getJSON(u,fresh){return fetch(u,fresh?{cache:'no-store'}:undefined).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()})}
 function nameOf(id){var a=D&&D.species[id];if(!a)return id;var m=a[0].match(/^(.+?)-Mega(?:-([XYZ]))?$/);return m?'Mega '+m[1]+(m[2]?' '+m[2]:''):a[0]}
@@ -1019,7 +1023,7 @@ function setMeta(j,from){META=j;metaFrom=from;drawMeta();metaHooks.forEach(funct
 
 /* --- uso --- */
 function drawUsage(){
-  document.getElementById('usage-desc').textContent='% dei '+fmtN(META.totalTeams)+' team dei tornei M-D che lo usano, e win rate.';
+  document.getElementById('usage-desc').textContent='% delle '+fmtN(META.totalTeams)+' team list dei tornei M-D che lo usano, e win rate.';
   var box=document.getElementById('usage-rows');box.textContent='';
   var rows=META.usage.slice(0,20),max=Math.max(10,Math.ceil((rows[0]?rows[0].u:10)/10)*10);
   var hd=el('div','row hd');hd.append(el('span'),el('span','','Pokémon'),el('span','','Uso'),el('span','',''),el('span','','Win rate'));
@@ -1057,7 +1061,7 @@ function teamIds(t){return t.sets.map(function(s){return s.id})}
 function mvName(id){var m=D&&D.moves[id];return m?m[0]:id}
 function speBase(id){var a=D&&D.species[id];return a?a[2][5]:0}
 function typesOf(id){var a=D&&D.species[id];return a?a[1]:[]}
-/* abilità in battaglia: per le Mega quella della Mega (Pikalytics riporta quella della forma base) */
+/* abilità in battaglia: per le Mega quella della Mega (le liste riportano quella della forma base) */
 function setAb(s){return isMegaId(s.id)?D.species[s.id][3][0]:s.ab}
 function natName(id){return nameOf(id)}
 /* analisi del meta, rifatta solo quando cambia META */
@@ -1264,7 +1268,7 @@ function tpkClose(){var inp=document.getElementById('team-pk');document.getEleme
 function tpkMark(){
   var ul=document.getElementById('team-pk-list'),inp=document.getElementById('team-pk');
   [].forEach.call(ul.children,function(li,k){li.setAttribute('aria-selected',String(k===tpkSel))});
-  if(tpkSel>-1){var cur=ul.children[tpkSel];inp.setAttribute('aria-activedescendant',cur.id);cur.scrollIntoView({block:'nearest'})}else inp.removeAttribute('aria-activedescendant');
+  if(tpkSel>-1){var cur=ul.children[tpkSel];inp.setAttribute('aria-activedescendant',cur.id);listScroll(cur)}else inp.removeAttribute('aria-activedescendant');
 }
 function tpkPick(id){if(TPK.indexOf(id)<0)TPK.push(id);document.getElementById('team-pk').value='';TN=24;drawTeams()}
 (function(){
@@ -1291,7 +1295,7 @@ function drawTeams(){
     var top=el('div','top');top.append(el('span','who',t.who),el('span','rec',t.rec));
     var ev=el('div','ev',t.ev+(t.date?' · '+fmtDay(t.date):''));
     var six=el('div','six');ids.forEach(function(id){var i=sprById(id,nameOf(id));i.title=nameOf(id);six.appendChild(i)});
-    var tag=el('div','tag');tag.append(document.createTextNode((t.arch&&t.arch.length?t.arch.map(archName).join(' · '):'Nessun archetipo indicato')+(t.sets.some(function(s){return s.sp})?' · SP veri':'')));
+    var tag=el('div','tag');tag.append(document.createTextNode((t.arch&&t.arch.length?t.arch.map(archName).join(' · '):'Nessun archetipo indicato')+(t.sets.some(function(s){return s.sp})?' · SP veri':'')+(t.off&&t.off.length?' · Fuori dal meta: '+t.off.map(nameOf).join(', '):'')));
     if(/^https:\/\//.test(t.link||'')){var a=el('a','lnk','Lista del team');a.href=t.link;a.target='_blank';a.rel='noopener';tag.appendChild(a)}
     /* copia il team in «I miei team» come lista aperta (OTS), con le spread più giocate */
     var cp=el('button','btn cp','Copia nei miei team');cp.type='button';cp.title='Crea un nuovo team in «I miei team» con questi 6 Pokémon';
@@ -1363,8 +1367,8 @@ function drawMetaBar(){
   a.className='age'+(days>7?' old':'');
   /* top team dei tornei per fonte (tools/fetch-tournaments.ps1): il dettaglio sta nel title */
   var src=META.sources||{},SRCN={po:'tornei ufficiali',vr:'Victory Road',lt:'Limitless',ot:'team pubblicati con gli SP',wc:'World Cup'},more=Object.keys(SRCN).filter(function(k){return src[k]}),nt=more.reduce(function(n,k){return n+src[k]},0);
-  a.title=more.length?'Top team: '+fmtN(src.pikalytics||0)+' Pikalytics, '+more.map(function(k){return fmtN(src[k])+' '+SRCN[k]}).join(', ')+(src.sp?'. Spread vere per '+src.sp+' team.':'.'):'';
-  a.append(document.createTextNode('Dati '+(more.length?'Pikalytics e tornei':'Pikalytics')+' del '),el('b','',fmtLong(META.updated)),document.createTextNode(' · '+fmtN(META.totalTeams)+' team'+(more.length?' Pikalytics + '+fmtN(nt)+' dai tornei':'')+(metaFrom==='local'?' · scaricati su questo PC':'')+(days>7?' · più di una settimana fa':'')));
+  a.title=more.length?'Top team: '+more.map(function(k){return fmtN(src[k])+' '+SRCN[k]}).join(', ')+(src.sp?'. Spread vere per '+src.sp+' team.':'.'):'';
+  a.append(document.createTextNode('Dati dei tornei del '),el('b','',fmtLong(META.updated)),document.createTextNode(' · '+fmtN(META.totalTeams)+' team list'+(more.length?', '+fmtN(nt)+' top team':'')+(metaFrom==='local'?' · scaricati su questo PC':'')+(days>7?' · più di una settimana fa':'')));
 }
 function drawMeta(){drawMetaBar();drawUsage();drawSupports();drawCores();drawTeamSeg();drawTeams()}
 /* il resoconto va nel riquadro del pulsante «i»: il pulsante si accende, il riquadro si apre al clic (open = subito, se serve una risposta) */
@@ -1382,10 +1386,10 @@ function browserHelp(){
   var p=panel();
   /* sito pubblicato (GitHub Pages): i dati li aggiorna da solo il workflow di GitHub */
   if(!window.claude){
-    p.append(el('p','','I dati del meta si aggiornano da soli una volta al giorno: li scarica GitHub da Pikalytics e li pubblica qui. Se hai appena visto un torneo nuovo, ricontrolla domani.'));
+    p.append(el('p','','I dati del meta si aggiornano da soli una volta al giorno: li scarica GitHub dai siti dei tornei e li pubblica qui. Se hai appena visto un torneo nuovo, ricontrolla domani.'));
     return;
   }
-  p.append(el('p','','Dal browser la pagina non può collegarsi a Pikalytics: i dati nuovi arrivano con il prossimo aggiornamento della pagina.'));
+  p.append(el('p','','Dal browser la pagina non può collegarsi ai siti dei tornei: i dati nuovi arrivano con il prossimo aggiornamento della pagina.'));
   var act=el('div','bar-act');
   var ins=DESK&&DESK.install;
   if(ins)ins.state().then(function(s){
@@ -1409,13 +1413,13 @@ function desktopUpdate(){
     return DESK.fs.exists(dir+'\\tools\\update-meta.ps1');
   }).then(function(ok){
     if(!ok){btn.disabled=false;metaMsg('');askDir('Non trovo tools\\update-meta.ps1 in «'+dir+'». Indica la cartella del progetto VGC Planner.');return}
-    metaMsg('Scarico i dati da Pikalytics…');
+    metaMsg('Scarico i dati dei tornei…');
     return DESK.childProcess.exec('powershell -NoProfile -ExecutionPolicy Bypass -File "'+dir+'\\tools\\update-meta.ps1"',{cwd:dir,timeout:240000}).then(function(r){
       if(r.code!==0)throw new Error(((r.stderr||'')+' '+(r.stdout||'')).trim().split(/\r?\n/).slice(-3).join(' ')||'lo script è terminato con un errore');
-      /* poi le spread dei top team, che servono alle simulazioni: se non riesce, il meta resta comunque aggiornato */
-      metaMsg('Scarico le spread dei top team…');
+      /* poi le spread dei team pubblicati con gli SP, che servono alle simulazioni: se non riesce, il meta resta comunque aggiornato */
+      metaMsg('Leggo le spread dei team pubblicati…');
       var ps=function(f,arg){return DESK.childProcess.exec('powershell -NoProfile -ExecutionPolicy Bypass -File "'+dir+'\\tools\\'+f+'"'+(arg||''),{cwd:dir,timeout:600000})};
-      return ps('fetch-spreads.ps1',' -All').then(function(s){return s.code===0?ps('build-sets.ps1'):s}).then(function(){},function(){}).then(function(){return DESK.fs.readFile(dir+'\\data\\meta.json','utf8')}).then(function(txt){
+      return ps('build-sets.ps1').then(function(){},function(){}).then(function(){return DESK.fs.readFile(dir+'\\data\\meta.json','utf8')}).then(function(txt){
         var j=JSON.parse(txt);if(!validMeta(j))throw new Error('data/meta.json non ha il formato atteso');
         setMeta(j,'local');btn.disabled=false;
         metaMsg('Meta aggiornato: uso, supporti, core e top team ricalcolati. I matchup simulati vanno rifatti con «Ricalcola».');
@@ -1611,7 +1615,7 @@ var READY=Promise.all([
       show(true);
       if(all)for(var k=0;k<items.length;k++)if(items[k].t.toLowerCase()===cur){hl(k);break}
     }
-    function hl(k){if(!items.length)return;k=(k+items.length)%items.length;var o=$(id+'-o'+act);if(o)o.setAttribute('aria-selected','false');act=k;o=$(id+'-o'+k);o.setAttribute('aria-selected','true');i.setAttribute('aria-activedescendant',o.id);o.scrollIntoView({block:'nearest'})}
+    function hl(k){if(!items.length)return;k=(k+items.length)%items.length;var o=$(id+'-o'+act);if(o)o.setAttribute('aria-selected','false');act=k;o=$(id+'-o'+k);o.setAttribute('aria-selected','true');i.setAttribute('aria-activedescendant',o.id);listScroll(o)}
     function pick(k){var x=items[k];if(!x)return;i.value=x.t;show(false);commit(x.t)}
     i.onfocus=function(){i.select();render(true)};
     i.onclick=function(){if(lb.hidden)render(true)};
@@ -1774,7 +1778,7 @@ var READY=Promise.all([
       var score=0,why=[],how=[];
       e.t.sets.forEach(function(o){
         var s=S(o.id);if(!s)return;var n=nameOf(o.id);
-        /* in battaglia una Mega ha l'abilità della Mega; Pikalytics riporta quella della forma base */
+        /* in battaglia una Mega ha l'abilità della Mega; le liste riportano quella della forma base */
         var oab=isMega(s)?s.abs[0]:(o.ab||(s.abs.length===1?s.abs[0]:''));
         /* i loro attacchi: le mosse del set; se mancano, i tipi STAB */
         var atk=[];(o.mv||[]).forEach(function(id){var m=mv(id);if(m&&m.cat!=='St')atk.push({t:mvType(m,oab),mv:m.name,m:m})});
@@ -1821,7 +1825,8 @@ var READY=Promise.all([
       /* team da un paste, o top team con gli SP pubblicati: spread e natura sono le sue */
       if(o.sp&&o.sp.length===6){sp=o.sp;nat=o.nat||null}
       else if(d&&d.sp&&d.sp.length===6){sp=d.sp.map(function(v){return +v||0});nat=d.nat||null}
-      if(!sp){var phys=b.bs[1]>=b.bs[3];sp=phys?[2,32,0,0,0,32]:[2,0,0,32,0,32];nat=phys?'Jolly':'Timid';guess.push(nameOf(o.id))}
+      /* nessuna spread pubblicata: calcolata una volta per specie (calcSpread, più sotto) con le statistiche della forma in battaglia */
+      if(!sp){var k=calcSpread(s,o.mv,o.ab);sp=k.sp;nat=k.nat;guess.push(nameOf(o.id))}
       /* team dei tornei senza SP: la lista aperta ha la natura vera, la spread resta quella più giocata */
       if(!(o.sp&&o.sp.length===6)&&o.nat&&NAT[o.nat])nat=o.nat;
       /* l'abilità va data alla forma base: per una Mega la sceglie il gioco quando megaevolve */
@@ -2137,7 +2142,7 @@ var READY=Promise.all([
     var d=new Date(lastCalc.at);var when=d.toLocaleDateString('it-IT')+' alle '+d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
     var st1=lastCalc.stopped&&lastCalc.phase!==2;
     var base=' contro '+lastCalc.sims+' top team'+(st1?' (fermata a '+lastCalc.sims+' su '+lastCalc.asked+')':'')+(lastCalc.asked>=lastCalc.distinct?(st1?' dei '+lastCalc.distinct+' team distinti: migliori e peggiori sono tra quelli simulati':', cioè tutti i '+lastCalc.distinct+' team distinti'):', scelti con il filtro sui tipi tra '+lastCalc.distinct+' team distinti')+' (meta del '+fmtLong(lastCalc.meta)+'): '+lastCalc.games+' partite per team, '+lastCalc.total+' in tutto.';
-    var tail=(lastCalc.refine&&!lastCalc.smart?' Tutti i risultati sono stime dell’IA veloce.':lastCalc.refine?(lastCalc.smart===1?' Poi il team più estremo è stato rigiocato con l’IA che prevede (':' Poi i '+lastCalc.smart+' team più estremi sono stati rigiocati con l’IA che prevede (')+lastCalc.games2+' partite per team): quei risultati sostituiscono la stima veloce; gli altri restano stime dell’IA veloce.':' Partite giocate con l’IA che prevede.')+(lastCalc.stopped&&lastCalc.phase===2?' Simulazione fermata durante la seconda fase: gli altri team estremi restano stime dell’IA veloce.':'')+' Sono partite tra due IA, non tra giocatori: ± indica il margine di errore (95%).'+(lastCalc.guess.length?' Spread non disponibili, ipotizzate: '+lastCalc.guess.join(', ')+'.':'')+(lastCalc.errors.length?' Non simulati per un errore del simulatore: '+lastCalc.errors.join('; ')+'.':'');
+    var tail=(lastCalc.refine&&!lastCalc.smart?' Tutti i risultati sono stime dell’IA veloce.':lastCalc.refine?(lastCalc.smart===1?' Poi il team più estremo è stato rigiocato con l’IA che prevede (':' Poi i '+lastCalc.smart+' team più estremi sono stati rigiocati con l’IA che prevede (')+lastCalc.games2+' partite per team): quei risultati sostituiscono la stima veloce; gli altri restano stime dell’IA veloce.':' Partite giocate con l’IA che prevede.')+(lastCalc.stopped&&lastCalc.phase===2?' Simulazione fermata durante la seconda fase: gli altri team estremi restano stime dell’IA veloce.':'')+' Sono partite tra due IA, non tra giocatori: ± indica il margine di errore (95%).'+(lastCalc.guess.length?' Spread non pubblicate, calcolate dalla pagina: '+lastCalc.guess.join(', ')+'.':'')+(lastCalc.errors.length?' Non simulati per un errore del simulatore: '+lastCalc.errors.join('; ')+'.':'');
     var short='Simulato il '+when+': '+lastCalc.sims+' team, '+lastCalc.total+' partite.';
     if(lastCalc.meta!==META.updated){n.className='calc-note stale';n.textContent=short+' Il meta è cambiato: premi «Ricalcola».'}
     else if(lastCalc.sig!==JSON.stringify(team)){n.className='calc-note stale';n.textContent=short+' Il team è cambiato: premi «Ricalcola».'}
@@ -2225,7 +2230,7 @@ var READY=Promise.all([
   function onePkMark(){
     var ul=$('one-pk-list'),inp=$('one-pk');
     Array.prototype.forEach.call(ul.children,function(li,k){li.setAttribute('aria-selected',String(k===pkSel))});
-    if(pkSel>-1){var cur=ul.children[pkSel];inp.setAttribute('aria-activedescendant',cur.id);cur.scrollIntoView({block:'nearest'})}else inp.removeAttribute('aria-activedescendant');
+    if(pkSel>-1){var cur=ul.children[pkSel];inp.setAttribute('aria-activedescendant',cur.id);listScroll(cur)}else inp.removeAttribute('aria-activedescendant');
   }
   $('one-pk').addEventListener('focus',onePkOpen);
   $('one-pk').addEventListener('click',function(){if($('one-pk-list').hidden)onePkOpen()});
@@ -2374,7 +2379,7 @@ var READY=Promise.all([
   }
   /* l'avversario come lo salva il matchup: basta per rigiocarlo anche quando il top team non è più nel meta */
   /* top team con gli SP pubblicati dal giocatore (meta.json, sets[].sp): li usa simOpp */
-  function spWho(oe){var l=oe&&oe.t&&oe.t.sets||[],n=l.filter(function(s){return s.sp&&s.sp.length===6}).length;return !n?'le più giocate per specie':n===l.length?'quelle pubblicate dal giocatore':'pubblicate dal giocatore per '+n+' Pokémon, le più giocate per gli altri'}
+  function spWho(oe){var l=oe&&oe.t&&oe.t.sets||[],n=l.filter(function(s){return s.sp&&s.sp.length===6}).length;return !n?'le più giocate nei team pubblicati':n===l.length?'quelle pubblicate dal giocatore':'pubblicate dal giocatore per '+n+' Pokémon, le più giocate per gli altri'}
   function oeOf(e){return JSON.parse(JSON.stringify({key:e.key,who:e.who,t:{who:e.t.who,ev:e.t.ev,rec:e.t.rec,date:e.t.date,link:e.t.link,arch:e.t.arch||[],sets:e.t.sets},ids:e.ids,also:e.also||[]}))}
   function oneProg(d,tot){$('one-bar').style.width=Math.round(100*d/tot)+'%';$('one-txt').textContent=d+' partite su '+tot;var o=one.run&&one.run.opts;if(o&&o.onProg)o.onProg(d,tot)}
   function oneEnd(){if(one.run&&one.run.w)one.run.w.terminate();one.run=null;$('one-stop').hidden=true;$('one-prog').hidden=true;onePickSync();oppPickSync();oneBtn()}
@@ -2395,7 +2400,7 @@ var READY=Promise.all([
     n.textContent='Simulato il '+when+': '+r.item.n+' partite'+(r.item.crashed?' ('+r.item.crashed+' scartate)':'')+'.'+(stale?' Il team è cambiato da allora: premi «Simula» di nuovo.':' Sono partite tra due IA che prevedono il turno (non tra giocatori): ± indica il margine di errore (95%).')+
       (r.ofixed?' L’avversario porta sempre '+nameOf(r.ofixed[0])+' + '+nameOf(r.ofixed[1])+' in lead, '+nameOf(r.ofixed[2])+' + '+nameOf(r.ofixed[3])+' in back.':'')+
       (r.fixed?' Lead e back scelti da te in tutte le partite: '+nameOf(r.fixed[0])+' + '+nameOf(r.fixed[1])+' in lead, '+nameOf(r.fixed[2])+' + '+nameOf(r.fixed[3])+' in back.':r.item.rp?' Lead e back: in '+r.item.rp.g+' partite come nei tuoi replay vinti contro un team simile, nelle altre li sceglie l’IA.':' Lead e back scelti dall’IA in ogni partita.')+
-      (r.src==='meta'?' Spread dell’avversario: '+spWho(r.oe)+(r.guess.length?', ipotizzate per '+r.guess.join(', '):'')+'.':' Spread dell’avversario: quelle del paste.')+(r.warn.length?' Avvisi sul paste: '+r.warn.map(function(x){return x.replace(/[.\s]+$/,'')}).join('; ')+'.':'');
+      (r.src==='meta'?' Spread dell’avversario: '+spWho(r.oe)+(r.guess.length?', calcolate dalla pagina per '+r.guess.join(', '):'')+'.':' Spread dell’avversario: quelle del paste.')+(r.warn.length?' Avvisi sul paste: '+r.warn.map(function(x){return x.replace(/[.\s]+$/,'')}).join('; ')+'.':'');
   }
   /* da «Contro il meta»: apre «Contro un team» con quel top team scelto, senza filtri; la simulazione parte solo con «Simula» */
   function oneGo(key){
@@ -2505,7 +2510,7 @@ var READY=Promise.all([
   function muNote(rec){
     var t=rec.item;
     return 'Salvato il '+fmtWhen(rec.at)+': '+t.n+' partite con l’'+(t.smart?'IA che prevede':'IA veloce')+'. '+(rec.fixed?'Lead e back scelti da te: '+nameOf(rec.fixed[0])+' + '+nameOf(rec.fixed[1])+' in lead, '+nameOf(rec.fixed[2])+' + '+nameOf(rec.fixed[3])+' in back.':'Lead e back scelti dall’IA in ogni partita.')+(rec.ofixed?' L’avversario porta sempre '+nameOf(rec.ofixed[0])+' + '+nameOf(rec.ofixed[1])+' in lead, '+nameOf(rec.ofixed[2])+' + '+nameOf(rec.ofixed[3])+' in back.':'')+
-      (rec.src==='meta'?' Spread dell’avversario: '+spWho(rec.oe)+(rec.guess&&rec.guess.length?', ipotizzate per '+rec.guess.join(', '):'')+'.':' Avversario da un paste, con le sue spread.')+
+      (rec.src==='meta'?' Spread dell’avversario: '+spWho(rec.oe)+(rec.guess&&rec.guess.length?', calcolate dalla pagina per '+rec.guess.join(', '):'')+'.':' Avversario da un paste, con le sue spread.')+
       (rec.sig!==JSON.stringify(team)?' Il team è cambiato da allora: il risultato vale per il team di quel giorno.':'');
   }
   function drawSaved(){
@@ -2625,20 +2630,56 @@ var READY=Promise.all([
   }
   $('tl-new').onclick=function(){syncActive();teams.push({id:newId(),name:'',sets:[]});openTeam(teams.length-1);var ns=document.querySelectorAll('#team-list .tl-name');if(ns.length)ns[ns.length-1].focus()};
   $('tl-dup').onclick=function(){syncActive();var t=clone(teams[active]);t.id=newId();t.name=(t.name||'Il mio team').slice(0,32)+' (copia)';teams.splice(active+1,0,t);openTeam(active+1)};
-  /* top team -> nuovo team «<giocatore> - OTS». I set di Pikalytics hanno strumento, abilità e mosse ma non le spread:
-     spread e natura vengono da data/sets.json (le più giocate per specie, tools/build-sets.ps1); se mancano, una stima dalle statistiche base */
+  /* top team -> nuovo team «<giocatore> - OTS». Le liste dei tornei hanno strumento, abilità, natura e mosse ma di solito non le spread.
+     Ordine: SP del set (pubblicati dal giocatore o dal paste), poi data/sets.json (la spread più giocata nei team pubblicati con gli SP,
+     tools/build-sets.ps1), poi calcSpread (calcolata una volta per specie e tenuta nel browser) */
   var SETS=null;
   function loadSets(){return SETS?Promise.resolve(SETS):getJSON('data/sets.json',true).then(function(j){SETS=j&&j.species||{};return SETS},function(){SETS={};return SETS})}
   /* meta nuovo: anche le spread dei top team vanno rilette (tools/build-sets.ps1 le riscrive insieme al meta) */
   metaHooks.push(function(){SETS=null});
-  function guessSpread(s){var ph=s.bs[1]>=s.bs[3];return {sp:ph?[2,32,0,0,0,32]:[2,0,0,32,0,32],nat:ph?'Adamant':'Modest',guess:true}}
+  /* spread calcolata per una specie senza spread pubblicate (decisione dell'utente, 19/12/2026): si calcola la prima volta che serve
+     (simulazione o copia di un top team) e poi si riusa, salvata in localStorage (SPC_KEY). Cambiando le regole sotto, aumentare SPC_V.
+     Ruolo dai set della specie nei top team (mosse e abilità più giocate, archetipo dei team), statistiche della forma in battaglia (Mega compresa):
+     - supporto (almeno 2 tra mosse e abilità di supporto, UTIL_MV / UTIL_AB, e al massimo 2 attacchi): 32 PS e 17/17 nelle difese,
+       oppure 32 PS e 32 Velocità se veloce (base >= 85); natura + difesa più bassa, - Attacco o Att. Sp. che non usa
+     - Trick Room (usa Trick Room o lenta, base <= 50, in team Trick Room): 0 Velocità e natura - Velocità
+     - attaccante: 32 nell'attacco che usa di più e 32 Velocità (base >= 60), altrimenti 32 PS; natura + Velocità se base >= 95 */
+  var SPC_KEY='vgc-spcalc-v1',SPC_V=1,SPC=null;
+  function spcLoad(){if(SPC)return SPC;try{var j=JSON.parse(localStorage.getItem(SPC_KEY)||'null');SPC=j&&j.v===SPC_V&&j.sp||{}}catch(e){SPC={}}return SPC}
+  function natOf(plus,minus){for(var n in NAT)if(NAT[n][0]===plus&&NAT[n][1]===minus)return n;return 'Hardy'}
+  function calcSpread(s,moves,ab){
+    var c=spcLoad();if(c[s.id]&&c[s.id].sp)return {sp:c[s.id].sp.slice(),nat:c[s.id].nat,calc:true};
+    var bid=s.base||s.id,cnt={},abs={},n=0,tr=0;
+    (META&&META.teams||[]).forEach(function(t){t.sets.forEach(function(x){var a=D.species[x.id];if(!a||(a[8]||x.id)!==bid)return;n++;
+      (x.mv||[]).forEach(function(m){cnt[m]=(cnt[m]||0)+1});if(x.ab)abs[x.ab]=(abs[x.ab]||0)+1;if((t.arch||[]).indexOf('trick-room')>-1)tr++})});
+    if(!n){n=1;(moves||[]).forEach(function(m){cnt[m]=1});if(ab)abs[ab]=1}
+    var ph=0,spc=0,util=0,usePh=false;
+    Object.keys(cnt).forEach(function(m){var d=D.moves[m],f=cnt[m]/n;if(!d)return;
+      if(d[2]==='Ph'&&f>=0.3)usePh=true;
+      if(UTIL_MV.indexOf(m)>-1)util+=f;else if(d[2]==='Ph')ph+=f;else if(d[2]==='Sp')spc+=f});
+    Object.keys(abs).forEach(function(a){if(UTIL_AB.indexOf(a)>-1)util+=abs[a]/n});
+    var bs=s.bs,trr=(cnt.trickroom||0)/n>=0.3||(bs[5]<=50&&tr/n>=0.4),sp,nat;
+    if(util>=2&&ph+spc<=2.2){
+      var lowDef=bs[2]<=bs[4]?'def':'spd',noAtk=usePh?'spa':'atk';
+      if(!trr&&bs[5]>=85){sp=[32,0,2,0,0,32];nat=natOf('spe',noAtk)}
+      else{sp=[32,0,17,0,17,0];nat=natOf(lowDef,trr?'spe':noAtk)}
+    }else{
+      var main=ph>spc?1:spc>ph?3:bs[1]>=bs[3]?1:3,mk=STK[main],other=main===1?'spa':'atk';
+      sp=[0,0,0,0,0,0];sp[main]=32;
+      if(trr){sp[0]=32;sp[bs[2]<=bs[4]?2:4]=2;nat=natOf(mk,'spe')}
+      else if(bs[5]>=60){sp[5]=32;sp[0]=2;nat=natOf(bs[5]>=95?'spe':mk,other)}
+      else{sp[0]=32;sp[bs[2]<=bs[4]?2:4]=2;nat=natOf(mk,other)}
+    }
+    c[s.id]={sp:sp,nat:nat};try{localStorage.setItem(SPC_KEY,JSON.stringify({v:SPC_V,sp:c}))}catch(e){}
+    return {sp:sp.slice(),nat:nat,calc:true};
+  }
   function otsSet(o,SP){
     var s=S(o.id);if(!s)return null;
-    var k=SP[s.base]||SP[s.id]||SP[s.lk]||guessSpread(s);
-    var opts=abOptions(s),mvs=(o.mv||[]).filter(function(id){return D.moves[id]}).slice(0,4);while(mvs.length<4)mvs.push('');
     /* SP pubblicati dal giocatore (team dei tornei con o.sp): hanno la precedenza sulle spread più giocate */
     var own=o.sp&&o.sp.length===6;
-    return {s:s.id,item:isMega(s)?s.req:(findIn(D.items,o.item||'')||''),ab:findIn(opts,o.ab||'')||opts[0]||'',nat:NAT[o.nat]?o.nat:NAT[k.nat]?k.nat:'Hardy',sp:clean([{s:s.id,sp:own?o.sp:k.sp}])[0].sp,mv:mvs,_g:!own&&!!k.guess,_o:own};
+    var k=own?{}:SP[s.base]||SP[s.id]||SP[s.lk]||calcSpread(s,o.mv,o.ab);
+    var opts=abOptions(s),mvs=(o.mv||[]).filter(function(id){return D.moves[id]}).slice(0,4);while(mvs.length<4)mvs.push('');
+    return {s:s.id,item:isMega(s)?s.req:(findIn(D.items,o.item||'')||''),ab:findIn(opts,o.ab||'')||opts[0]||'',nat:NAT[o.nat]?o.nat:NAT[k.nat]?k.nat:'Hardy',sp:clean([{s:s.id,sp:own?o.sp:k.sp}])[0].sp,mv:mvs,_g:!own&&!!k.calc,_o:own};
   }
   addOTS=function(t,btn){
     if(!D)return;
@@ -2653,7 +2694,7 @@ var READY=Promise.all([
       openTeam(teams.length-1);
       location.hash='team';
       var m=$('save-msg');m.className='st-msg dirty';
-      m.textContent=(own===sets.length?'Team copiato con spread e nature pubblicate dal giocatore':own?'Team copiato: spread pubblicate dal giocatore per '+own+' Pokémon, le più giocate su Pikalytics per gli altri':t.src?'Team copiato: nature dalla lista del torneo, spread le più giocate su Pikalytics':'Team copiato: spread e nature sono le più giocate su Pikalytics')+(guessed.length?' (stimate per '+guessed.join(', ')+')':'')+'. Cambiale come vuoi e premi il pulsante di salvataggio per tenerlo.';
+      m.textContent=(own===sets.length?'Team copiato con spread e nature pubblicate dal giocatore':own?'Team copiato: spread pubblicate dal giocatore per '+own+' Pokémon, le più giocate nei team pubblicati per gli altri':t.src?'Team copiato: nature dalla lista del torneo, spread le più giocate nei team pubblicati':'Team copiato: spread e nature sono le più giocate nei team pubblicati')+(guessed.length?' (calcolate dalla pagina per '+guessed.join(', ')+')':'')+'. Cambiale come vuoi e premi il pulsante di salvataggio per tenerlo.';
     });
   };
   var delArmed=null;
@@ -2939,7 +2980,7 @@ var READY=Promise.all([
     });
     mark();
   }
-  function mark(){var ul=$('rp-pick-list');Array.prototype.forEach.call(ul.children,function(li,i){li.classList.toggle('hi',i===hi)});var c=ul.children[hi];if(c){ul.setAttribute('aria-activedescendant',c.id);c.scrollIntoView({block:'nearest'})}}
+  function mark(){var ul=$('rp-pick-list');Array.prototype.forEach.call(ul.children,function(li,i){li.classList.toggle('hi',i===hi)});var c=ul.children[hi];if(c){ul.setAttribute('aria-activedescendant',c.id);listScroll(c)}}
   /* la tendina sta fuori dalla scheda: si allinea al pulsante */
   function placePick(){var ul=$('rp-pick-list');if(ul.hidden)return;var b=$('rp-pick-btn').getBoundingClientRect(),v=$('view-replay').getBoundingClientRect();ul.style.left=(b.left-v.left)+'px';ul.style.width=b.width+'px';ul.style.top=(b.bottom-v.top+4)+'px'}
   window.addEventListener('resize',placePick);

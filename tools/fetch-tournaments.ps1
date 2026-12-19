@@ -22,7 +22,11 @@
 #     games: [{e, r (round), a, b (indexes in teams), s ("2-1": games of a - games of b; official: "1-0" = a won)}]
 #   data/meta.json         the selected teams are added to "teams" (with their src); the teams of an earlier run
 #                          are replaced. A published team that is already a top team gives its SP to that team.
-#                          update-meta.ps1 calls this script at the end.
+#                          Then all the top teams are filtered and sorted by a meta score: record corrected for
+#                          the sample, source, species outside the cross usage top 50 (ms, off, mu). Usage and win
+#                          rate of every species (usage, totalTeams) come from the same team lists.
+#                          No data from Pikalytics: it blocks scripts (decision of the user, 19/12/2026).
+#                          update-meta.ps1 calls this script.
 # Downloads are cached in tools/.cache/tournaments: pastes never change; finished matches and tournaments
 # are not read again.
 param(
@@ -41,6 +45,13 @@ param(
   [double]$poMinShare = 0.6,
   [int]$poMaxPlace = 64,
   [int]$ltMaxPlace = 8,
+  # meta: species in the first $metaTop of the cross usage are meta; a top team
+  # may have at most $maxOffMeta others; tournaments whose name matches $offFormat have other rules: left out
+  [int]$metaTop = 50,
+  [int]$maxOffMeta = 1,
+  [string]$offFormat = 'off[ -]?meta|underdog|ban ?list',
+  # win rate of a species only with at least this many games played by the lists that have it
+  [int]$minGames = 30,
   # sources to read; the others keep the teams of the previous run
   [string[]]$Sources = @('vr', 'wc', 'po', 'lt', 'ot'),
   [switch]$MergeOnly,   # do not download: add data/tournaments.json to data/meta.json
@@ -454,6 +465,9 @@ if (-not $MergeOnly) {
     # "fu ke" (replica) notes: the team of another player, e.g. "<replica> <place> PyroPixl <team>"
     $REPLICA = [string][char]0x590D + [char]0x523B + '(?:' + [char]0x7B2C + '\d+' + [char]0x540D + ')?\s*(.+?)\s*(?:' + [char]0x51A0 + [char]0x519B + ')?' + [char]0x961F + [char]0x4F0D
     $nLt = 0; $nOt = 0
+    # players of every Limitless tournament (by name): also the size of the Pikalytics teams of the same tournament
+    $ltSizes = [ordered]@{}
+    foreach ($o in $ots) { if ($o.source -eq 'limitless' -and $o.players -and $o.event_name) { $ltSizes[[string]$o.event_name] = [int]$o.players } }
     foreach ($o in $ots) {
       $sk = $(if ($o.source -eq 'limitless') { 'lt' } elseif ($o.source -eq 'open_teams') { 'ot' } else { '' })
       if (-not $sk -or ($sk -eq 'lt' -and -not $wantLt) -or ($sk -eq 'ot' -and -not $wantOt)) { continue }
@@ -484,10 +498,11 @@ if (-not $MergeOnly) {
         rank = $(if ($o.placing) { [int]$o.placing } else { $null }); date = ([string]$o.event_date).Substring(0, [math]::Min(10, ([string]$o.event_date).Length))
         link = 'https://pokestats.top/championships/ots'; arch = @(Get-Arch $sets); src = $sk; e = $sk
         w = $w; l = $l; cut = $false; share = 0; sets = $sets
+        np = $(if ($o.players) { [int]$o.players } else { $null })
       }
       if ($sk -eq 'lt') { $nLt++ } else { $nOt++ }
     }
-    if ($wantLt) { $events += [ordered]@{ id = 'lt'; src = 'lt'; name = 'Limitless'; date = ''; n = $nLt; games = 0 } }
+    if ($wantLt) { $events += [ordered]@{ id = 'lt'; src = 'lt'; name = 'Limitless'; date = ''; n = $nLt; games = 0; sizes = $ltSizes } }
     if ($wantOt) { $events += [ordered]@{ id = 'ot'; src = 'ot'; name = 'Team pubblicati'; date = ''; n = $nOt; games = 0 } }
     "pokestats: $nLt team Limitless (fino al $ltMaxPlace. posto), $nOt team pubblicati con gli SP"
   } catch {
@@ -514,9 +529,10 @@ if (-not $NoMerge) {
   if (-not (Test-Path $meta)) { throw "$meta not found: run update-meta.ps1 first." }
   $TD = Read-Json $out
   $MetaObj = Read-Json $meta
-  $keep = @($MetaObj.teams | Where-Object { -not $_.src })   # Pikalytics teams; tournament teams of an earlier run go away
+  # every top team comes from the tournament sources: the teams of an earlier run (old Pikalytics teams too) go away
+  $keep = @()
   # same player and same species (a Mega counts as its base form: the sources do not always agree on X / Y / Z)
-  function BaseId($id) { $b = $C.species.$id[8]; if ($b) { return $b } else { return $id } }
+  function BaseId($id) { $s = $C.species.$id; if ($s -and $s[8]) { return $s[8] } else { return $id } }
   function TeamKey($t) { return (ToId $t.who) + '|' + ((@($t.sets | ForEach-Object { BaseId $_.id }) | Sort-Object) -join ',') }
   $known = @{}
   foreach ($t in $keep) { $known[(TeamKey $t)] = $t }
@@ -543,27 +559,98 @@ if (-not $NoMerge) {
       }
       continue
     }
-    $nt = [pscustomobject][ordered]@{ who = $t.who; rec = $t.rec; ev = $t.ev; rank = $t.rank; date = $t.date; link = $t.link; arch = @($t.arch); src = $t.src; sets = @($t.sets) }
+    $nt = [pscustomobject][ordered]@{ who = $t.who; rec = $t.rec; ev = $t.ev; rank = $t.rank; date = $t.date; link = $t.link; arch = @($t.arch); src = $t.src; e = $t.e; np = $t.np; sets = @($t.sets) }
     $known[$k] = $nt
     $add += $nt
   }
-  function Count-Src($s) { return @($add | Where-Object { $_.src -eq $s }).Count }
-  # order of the top teams: tournaments with standings (official, Victory Road; newest first, then placing),
-  # Limitless top cuts, published teams, Pikalytics as it comes, World Cup last (one Bo3 per team: the record says little)
-  $byDate = @{ e = { $_.date }; Descending = $true }
-  $byRank = @{ e = { if ($null -eq $_.rank) { 999 } else { [int]$_.rank } } }
-  $head = @($add | Where-Object { $_.src -eq 'po' -or $_.src -eq 'vr' } | Sort-Object $byDate, $byRank)
-  $lt = @($add | Where-Object { $_.src -eq 'lt' } | Sort-Object $byDate, $byRank)
-  $ot = @($add | Where-Object { $_.src -eq 'ot' } | Sort-Object $byDate)
-  $wc = @($add | Where-Object { $_.src -eq 'wc' } | Sort-Object $byDate)
-  $MetaObj.teams = @($head) + @($lt) + @($ot) + @($keep) + @($wc)
+  # ===== what is meta: cross usage over all the sources, then a score for every team =====
+  # tournaments with other rules (off-meta, ban lists) count for nothing and their teams are left out
+  function IsOffFmt($t) { return ([string]$t.ev) -match $offFormat }
+  # cross usage: share of the team lists (every tournament team read, all players of VR and official
+  # tournaments included) that have the species; a Mega counts as its base form.
+  # Win rate of a species: games won / games played by the lists that have it, only from the sources with every
+  # player (VR, official, World Cup): Limitless top cuts and published teams would push it up.
+  $cnt = @{}; $nList = 0; $gw = @{}; $gp = @{}; $wrSrc = @('vr', 'po', 'wc')
+  foreach ($t in @($TD.teams)) {
+    if (IsOffFmt $t) { continue }
+    $nList++
+    $rm = [regex]::Match([string]$t.rec, '^(\d+)\D+(\d+)')
+    foreach ($b in @($t.sets | ForEach-Object { BaseId $_.id } | Sort-Object -Unique)) {
+      $cnt[$b] = 1 + [int]$cnt[$b]
+      if ($rm.Success -and $wrSrc -contains [string]$t.src) { $gw[$b] = [int]$gw[$b] + [int]$rm.Groups[1].Value; $gp[$b] = [int]$gp[$b] + [int]$rm.Groups[1].Value + [int]$rm.Groups[2].Value }
+    }
+  }
+  $ranked = @($cnt.Keys | Sort-Object @{ e = { $cnt[$_] }; Descending = $true }, @{ e = { $_ } })
+  # meta species: the first $metaTop (ties with the last one included)
+  $metaSet = @{}
+  if ($ranked.Count) {
+    $minCnt = $cnt[$ranked[[math]::Min($metaTop, $ranked.Count) - 1]]
+    foreach ($b in $ranked) { if ($cnt[$b] -ge $minCnt) { $metaSet[$b] = $true } }
+  }
+  # score: record corrected for the sample (lower bound of the Wilson interval, 95%: 12-1 = 0.67, 1-0 = 0.21),
+  # times the weight of the source, minus a penalty for the off-meta species (at most 1 is allowed)
+  function Wilson($w, $l) {
+    $n = $w + $l; if ($n -le 0) { return 0.0 }
+    $z = 1.96; $p = $w / $n
+    return ($p + $z * $z / (2 * $n) - $z * [math]::Sqrt(($p * (1 - $p) + $z * $z / (4 * $n)) / $n)) / (1 + $z * $z / $n)
+  }
+  # official tournaments weigh the most (the user's choice)
+  $srcW = @{ po = 1.15; vr = 1.0; lt = 0.95; ot = 0.9; pk = 0.9; wc = 0.8 }
+  # size of the tournament (players): official and VR from their event, Limitless from pokestats, others
+  # from a Limitless tournament with the same name; unknown = 32. Weight: 16 players 0.6, 100 0.77, 277 0.83, 1024 or more 1.0
+  $evSize = @{}; $nameSize = @{}
+  foreach ($e in @($TD.events)) {
+    if ($e.src -eq 'po' -or $e.src -eq 'vr') { $evSize[[string]$e.id] = [int]$e.n }
+    if ($e.sizes) { foreach ($p in $e.sizes.PSObject.Properties) { $nameSize[(ToId $p.Name)] = [int]$p.Value } }
+  }
+  foreach ($t in @($TD.teams)) { if ($t.np -and $t.ev) { $nameSize[(ToId $t.ev)] = [int]$t.np } }
+  function TeamSize($t) {
+    if ($t.np) { return [int]$t.np }
+    if ($t.e -and $evSize.ContainsKey([string]$t.e)) { return $evSize[[string]$t.e] }
+    $k = ToId $t.ev
+    if ($nameSize.ContainsKey($k)) { return $nameSize[$k] }
+    return 0
+  }
+  function SizeW($np) { if ($np -le 0) { $np = 32 }; return 0.6 + 0.4 * [math]::Min(1.0, [math]::Max(0.0, [math]::Log([double]$np / 16, 2) / 6)) }
+  $final = @(); $outFmt = 0; $outOff = 0
+  foreach ($t in @(@($add) + @($keep))) {
+    if (IsOffFmt $t) { $outFmt++; continue }
+    $off = @($t.sets | Where-Object { -not $metaSet[(BaseId $_.id)] } | ForEach-Object { $_.id })
+    if ($off.Count -ge $maxOffMeta + 1) { $outOff++; continue }
+    $rm = [regex]::Match([string]$t.rec, '^(\d+)\D+(\d+)')
+    $w = 0; $l = 0; if ($rm.Success) { $w = [int]$rm.Groups[1].Value; $l = [int]$rm.Groups[2].Value }
+    $s = if ($t.src) { [string]$t.src } else { 'pk' }
+    $np = TeamSize $t
+    $ms = (Wilson $w $l) * $srcW[$s] * (SizeW $np) - 0.1 * $off.Count
+    if ($np -gt 0) { $t | Add-Member -NotePropertyName 'np' -NotePropertyValue $np -Force }
+    $t | Add-Member -NotePropertyName 'ms' -NotePropertyValue ([math]::Round($ms, 3)) -Force
+    if ($off.Count) { $t | Add-Member -NotePropertyName 'off' -NotePropertyValue @($off) -Force }
+    elseif ($t.PSObject.Properties['off']) { $t.PSObject.Properties.Remove('off') }
+    $final += $t
+  }
+  function Count-Src($s) { return @($final | Where-Object { $_.src -eq $s }).Count }
+  # order of the top teams: meta score, then newest first
+  $MetaObj.teams = @($final | Sort-Object @{ e = { $_.ms }; Descending = $true }, @{ e = { [string]$_.date }; Descending = $true })
+  # cross usage in meta.json (first $metaTop species): id, team lists with it, % of the lists
+  $MetaObj | Add-Member -NotePropertyName 'mu' -NotePropertyValue @($ranked | Select-Object -First $metaTop | ForEach-Object {
+    [ordered]@{ id = $_; n = $cnt[$_]; u = [math]::Round(100 * $cnt[$_] / [math]::Max(1, $nList), 1) } }) -Force
+  # usage list of the page: every species of the lists, % of the lists, win rate (null under $minGames games)
+  $MetaObj | Add-Member -NotePropertyName 'usage' -NotePropertyValue @($ranked | ForEach-Object {
+    $sp = $C.species.$_
+    [ordered]@{ id = $_; n = $(if ($sp) { [string]$sp[0] } else { $_ }); u = [math]::Round(100 * $cnt[$_] / [math]::Max(1, $nList), 2)
+      w = $(if ([int]$gp[$_] -ge $minGames) { [math]::Round(100 * $gw[$_] / $gp[$_], 1) } else { $null }) } }) -Force
+  $MetaObj | Add-Member -NotePropertyName 'totalTeams' -NotePropertyValue $nList -Force
+  # the page computes cores from the top teams (coreData in index.html)
+  $MetaObj | Add-Member -NotePropertyName 'cores' -NotePropertyValue ([ordered]@{}) -Force
   # the page sees a new meta from "updated" (caches, matchups to recompute): the top teams changed now
-  $MetaObj.updated = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+  $MetaObj | Add-Member -NotePropertyName 'updated' -NotePropertyValue ((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) -Force
   $MetaObj | Add-Member -NotePropertyName 'sources' -NotePropertyValue ([ordered]@{
-    pikalytics = $keep.Count; po = (Count-Src 'po'); vr = (Count-Src 'vr'); lt = (Count-Src 'lt'); ot = (Count-Src 'ot'); wc = (Count-Src 'wc')
+    po = (Count-Src 'po'); vr = (Count-Src 'vr'); lt = (Count-Src 'lt'); ot = (Count-Src 'ot'); wc = (Count-Src 'wc')
     sp = $spGiven + (Count-Src 'ot'); tournaments = $TD.updated
+    lists = $nList; offFormat = $outFmt; offMeta = $outOff
   }) -Force
   Write-Json $meta $MetaObj
-  "Top team in data/meta.json: $($keep.Count) Pikalytics + $(Count-Src 'po') ufficiali + $(Count-Src 'vr') Victory Road + $(Count-Src 'lt') Limitless + $(Count-Src 'ot') pubblicati + $(Count-Src 'wc') World Cup; SP veri dati a $spGiven team gia presenti"
+  "Top team in data/meta.json: $(Count-Src 'po') ufficiali + $(Count-Src 'vr') Victory Road + $(Count-Src 'lt') Limitless + $(Count-Src 'ot') pubblicati + $(Count-Src 'wc') World Cup; SP veri dati a $spGiven team gia presenti"
+  "Meta: uso incrociato su $nList team list ($($metaSet.Count) specie nel meta); esclusi $outOff team con $($maxOffMeta + 1)+ Pokemon fuori dal meta e $outFmt da tornei con altre regole"
 }
 if ($warn.Count) { 'AVVISI:'; $warn | ForEach-Object { "  $_" } }

@@ -1,3 +1,7 @@
+# NOT USED ANY MORE: since 19/12/2026 Pikalytics blocks scripts (403) and the user removed it from every update.
+# No other script or workflow calls this one; do not run it unless Pikalytics gives permission. data/spreads.json
+# is old data that only the damage-calc tools may read; data/sets.json now comes from tools/build-sets.ps1.
+#
 # Reads the most played sets of some species from Pikalytics and stores them in data/spreads.json.
 # Source: https://www.pikalytics.com/pokedex/<format>/<Name> (one HTML page per species)
 #   spreads, natures       Pokemon Champions Ranked Battle Data (in-game), % of players

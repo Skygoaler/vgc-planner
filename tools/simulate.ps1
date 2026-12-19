@@ -7,8 +7,9 @@
 #   & .\tools\simulate.ps1 -MetaA 1 -MetaB 2 -Json -Out result.json
 #
 # -A / -B       : a file with the team in Showdown format (EVs = SP), or the text itself
-# -MetaA / -MetaB: 1-based index of a team in data/meta.json; SP and nature come from data/spreads.json
-#                  (fetch-spreads.ps1 is run for missing species). Species without data: assumed SP, reported.
+# -MetaA / -MetaB: 1-based index of a team in data/meta.json; SP and nature: the ones of the set (published
+#                  by the player), else data/sets.json (teams published with SP), else assumed and reported.
+#                  The nature of the tournament list wins over the one of sets.json. Nothing is downloaded.
 # -N            : games (1-5000). -Seed: first seed (game i uses Seed+i-1). -Samples: games with full log.
 # -Ai          : smart (default: search AI, looks ahead, about 1.3 games/s) or fast (heuristic AI, about 12 games/s).
 # -Names        : two names for the teams. -Json: print the raw JSON. -Out: save the JSON.
@@ -46,39 +47,25 @@ function Build-MetaTeam([int]$index) {
   if ($index -lt 1 -or $index -gt $meta.teams.Count) { throw "Meta team $index does not exist (1..$($meta.teams.Count))" }
   $team = $meta.teams[$index - 1]
   $champ = [IO.File]::ReadAllText((Join-Path $root 'data\champions.json'), [Text.Encoding]::UTF8) | ConvertFrom-Json
-  $spreadsFile = Join-Path $root 'data\spreads.json'
-  $keyOf = @{}
-  foreach ($s in $team.sets) {
-    $sp = $champ.species.($s.id)
-    $base = if ($sp -and $sp[8]) { $sp[8] } else { $s.id }
-    $keyOf[$s.id] = $base
-  }
-  $have = @{}
-  if (Test-Path $spreadsFile) { $sj = [IO.File]::ReadAllText($spreadsFile, [Text.Encoding]::UTF8) | ConvertFrom-Json; foreach ($p in $sj.species.PSObject.Properties) { $have[$p.Name] = $true } }
-  $missing = @($keyOf.Values | Where-Object { -not $have[$_] } | Select-Object -Unique)
-  if ($missing.Count) {
-    try { & (Join-Path $PSScriptRoot 'fetch-spreads.ps1') $missing | Out-Null } catch { [void]$notes.Add("fetch-spreads non riuscito: $($_.Exception.Message)") }
-  }
+  $setsFile = Join-Path $root 'data\sets.json'
   $sj = $null
-  if (Test-Path $spreadsFile) { $sj = [IO.File]::ReadAllText($spreadsFile, [Text.Encoding]::UTF8) | ConvertFrom-Json }
-  $statName = @{ hp = 'HP'; atk = 'Atk'; def = 'Def'; spa = 'SpA'; spd = 'SpD'; spe = 'Spe' }
+  if (Test-Path $setsFile) { $sj = [IO.File]::ReadAllText($setsFile, [Text.Encoding]::UTF8) | ConvertFrom-Json }
+  $statName = @('HP', 'Atk', 'Def', 'SpA', 'SpD', 'Spe')
   $lines = New-Object System.Collections.ArrayList
   foreach ($s in $team.sets) {
     $sp = $champ.species.($s.id)
-    $base = $keyOf[$s.id]
+    $base = if ($sp -and $sp[8]) { $sp[8] } else { $s.id }
     $baseName = if ($champ.species.$base) { $champ.species.$base[0] } else { $sp[0] }
-    $data = if ($sj) { $sj.species.$base } else { $null }
-    $evs = $null; $nature = $null
-    if ($data -and $data.spreads -and $data.spreads.Count) {
-      $top = $data.spreads[0].sp
-      $evs = ($top.PSObject.Properties | ForEach-Object { "$($_.Value) $($statName[$_.Name])" }) -join ' / '
-      if ($data.natures -and $data.natures.Count) { $nature = $data.natures[0].n }
-    }
+    $evs = $null; $nature = $null; $arr = $null
+    if ($s.sp -and @($s.sp).Count -eq 6) { $arr = @($s.sp); $nature = $s.nat }
+    elseif ($sj -and $sj.species.$base) { $arr = @($sj.species.$base.sp); $nature = $sj.species.$base.nat }
+    if ($arr) { $evs = (@(0..5 | Where-Object { [int]$arr[$_] } | ForEach-Object { "$($arr[$_]) $($statName[$_])" })) -join ' / ' }
+    if ($s.nat) { $nature = $s.nat }
     if (-not $evs) {
-      # assumed: 32 in the better attacking stat, 32 Spe, 2 HP
+      # assumed: 32 in the better attacking stat, 32 Spe, 2 HP (the page computes a better one: calcSpread in index.html)
       $bs = $sp[2]
-      if ($bs[1] -ge $bs[3]) { $evs = '2 HP / 32 Atk / 32 Spe'; $nature = 'Jolly' } else { $evs = '2 HP / 32 SpA / 32 Spe'; $nature = 'Timid' }
-      [void]$notes.Add("$($sp[0]): SP e natura ipotizzati ($evs, $nature), Pikalytics non ha dati")
+      if ($bs[1] -ge $bs[3]) { $evs = '2 HP / 32 Atk / 32 Spe'; if (-not $nature) { $nature = 'Jolly' } } else { $evs = '2 HP / 32 SpA / 32 Spe'; if (-not $nature) { $nature = 'Timid' } }
+      [void]$notes.Add("$($sp[0]): SP ipotizzati ($evs, $nature), nessuna spread pubblicata")
     }
     if (-not $nature) { $nature = 'Serious' }
     [void]$lines.Add("$baseName @ $($s.item)")
