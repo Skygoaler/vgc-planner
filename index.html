@@ -1384,9 +1384,9 @@ function copyBtn(text,label){var b=el('button','btn',label);b.type='button';b.on
 /* nel browser: la pagina non può collegarsi ad altri siti, quindi spiega come aggiornare */
 function browserHelp(){
   var p=panel();
-  /* sito pubblicato (GitHub Pages): i dati li aggiorna da solo il workflow di GitHub */
+  /* sito pubblicato (GitHub Pages): i dati si aggiornano a mano ogni tanto (niente giro automatico dal 20/12/2026) */
   if(!window.claude){
-    p.append(el('p','','I dati del meta si aggiornano da soli una volta al giorno: li scarica GitHub dai siti dei tornei e li pubblica qui. Se hai appena visto un torneo nuovo, ricontrolla domani.'));
+    p.append(el('p','','I dati del meta si aggiornano ogni tanto dai siti dei tornei e vengono pubblicati qui. La data dell\'ultimo aggiornamento è in cima alla scheda Meta.'));
     return;
   }
   p.append(el('p','','Dal browser la pagina non può collegarsi ai siti dei tornei: i dati nuovi arrivano con il prossimo aggiornamento della pagina.'));

@@ -1,16 +1,15 @@
 # Aggiorna i dati e pubblica il sito su GitHub Pages.
-# - ogni giorno: meta dai tornei: Victory Road, World Cup, pokestats, pokedata (tools/update-meta.ps1), poi le spread
-#   dei team pubblicati con gli SP (tools/build-sets.ps1). Pikalytics non si legge: blocca gli script (19/12/2026).
-# - ogni lunedi, o a mano con "full": anche dati di gioco, sprite e icone (tools/update-all.ps1)
-# - a ogni push su main: pubblica il sito com'e
+# - niente aggiornamenti automatici (decisione dell'utente, 20/12/2026): meno richieste ai siti dei tornei
+# - a mano (Run workflow): meta dai tornei: Victory Road, World Cup, pokestats, pokedata (tools/update-meta.ps1),
+#   poi le spread dei team pubblicati con gli SP (tools/build-sets.ps1). Pikalytics non si legge: blocca gli script.
+#   Con "full" anche dati di gioco, sprite e icone (tools/update-all.ps1)
+# - a ogni push su main: pubblica il sito com'e, senza scaricare niente
 # Gira su Windows con Windows PowerShell 5.1, lo stesso ambiente degli script in tools/.
 name: Aggiorna dati e pubblica
 
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: '17 5 * * *'   # tutti i giorni alle 05:17 UTC
   workflow_dispatch:
     inputs:
       full:
@@ -55,8 +54,7 @@ jobs:
         continue-on-error: true
         shell: powershell
         run: |
-          $full = ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.full }}' -eq 'true') -or
-                  ('${{ github.event_name }}' -eq 'schedule' -and (Get-Date).ToUniversalTime().DayOfWeek -eq 'Monday')
+          $full = '${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ inputs.full }}' -eq 'true'
           if ($full) { & .\tools\update-all.ps1 } else { & .\tools\update-meta.ps1 }
           # spread e nature dai team pubblicati con gli SP: servono al simulatore della pagina (data/sets.json);
           # le specie senza spread pubblicate le calcola la pagina
