@@ -153,7 +153,8 @@ Nella pagina:
 - «Tutti i team del meta» fa due fasi. Prima tutti i team con l'IA veloce (40 partite per team). Poi l'IA che prevede
   rigioca i 10 peggiori e gli 8 migliori. Altri giri finché tra i 5 peggiori e i 5 migliori non resta una stima veloce (al
   massimo 6 giri). Ogni scheda dice con quale IA è stata giocata.
-- Le opzioni veloci (8/12/20 team) e «Contro un team specifico» usano solo l'IA che prevede.
+- «Top 20 team del meta» e «Matchup specifici» usano solo l'IA che prevede.
+- Nella pagina l'IA veloce si chiama **Fast-Sim** e l'IA che prevede **Deep-Sim**.
 
 Limiti: conosce gli spread dell'avversario (open team sheet più le spread più giocate); una Mega non ancora fatta conta
 al 75% (`MEGA_P`). Non prevede più di un turno sul motore, e la tabella copre al massimo 5 coppie per lato (più fino a 3 opzioni Mega e
@@ -291,7 +292,7 @@ interrotte. Metriche del banco: `opp:` / `prot:` (occasioni e Protect scelto: `f
 
 ### Strategia di partenza dai replay vinti (dal 18/12/2026)
 Il giocatore importa i suoi replay nella sezione Replay della pagina. Quando simula il suo team contro un avversario
-(«Contro un team» senza «Chi porti», e ogni team di «Contro il meta»), la pagina cerca le **partite vinte** con un team
+(ogni avversario della linguetta «Simulazione»; nei «Matchup specifici» solo se i suoi 4 non sono già scelti), la pagina cerca le **partite vinte** con un team
 simile contro un avversario simile e passa al worker la loro scelta di partenza.
 
 - **Stesso matchup** (`VGC_RP_PLANS` in `index.html`, sezione Replay): il mio lato del replay ha almeno 4 specie del team
@@ -307,7 +308,7 @@ simile contro un avversario simile e passa al worker la loro scelta di partenza.
   Mega se il replay non la dice) resta il calcolo normale. `runner.playOne` accetta l'oggetto al posto della stringa.
 - **Risultato** (`r.rp` del worker): partite e vittorie con la strategia e con la scelta dell'IA. La pagina lo mostra come
   prima riga di «Strategie vincenti» («Dai tuoi replay: lead …», rossa se rende 10 punti meno delle scelte dell'IA) e nella
-  nota di «Contro un team».
+  nota dei «Matchup specifici».
 
 Verifiche (18/12/2026): senza replay il risultato è identico alla versione precedente (200 partite con l'IA veloce e 20 con
 l'IA che prevede, sun-lpz contro lorcy: stessi lead, stesse vittorie, stessi turni); con due strategie (pesi 2 e 1) lo

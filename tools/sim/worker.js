@@ -10,7 +10,7 @@
  *      ai 'smart' = the search AI of ai.js (looks ahead, about 8 times slower), 'fast' or missing = the quick heuristic AI
  * out: { type:'progress', key, done, n }   every 10 games
  *      { type:'result', key, r:{ n (games finished), asked, crashed (engine exceptions, left out), wins, ties, winRate, avgTurns, myLeads:{lead:{g,w}}, oppLeads:{lead:n},
- *                                oppBrought:{species:n}, myBrought:{species:{g,w}}, myPicks:[{lead:[sp,sp],back:[sp,sp],g,w}] (most played first), pick, oppPick (as asked or null), fallbacks, errors, loss:{game,turns,lines}|null,
+ *                                oppBrought:{species:n}, myBrought:{species:{g,w}}, myPicks:[{lead:[sp,sp],back:[sp,sp],g,w}] (most played first), oppPicks (the same for the opponent; w = games I won), pick, oppPick (as asked or null), fallbacks, errors, loss:{game,turns,lines}|null,
  *                                win:{game,turns,lead,leadWins,wins,flow,lines}|null (a won game, see VGCSim.flow), lossFlow:(sumLoss, below)|null,
  *                                strat, keys (sumGames, below) } }
  *      { type:'error', key, error }
@@ -50,8 +50,8 @@ function play(job) {
     return cycle[slot % cycle.length];
   };
   const fixedFor = i => { const k = planOf(i); return k < 0 ? fixed0 : [{ lead: prefer[k].lead, must: prefer[k].must || [], mega: prefer[k].mega }, oppFixed]; };
-  const picks4 = {};
-  const r = { n: 0, asked: n, crashed: 0, wins: [0, 0], ties: 0, turns: 0, myLeads: {}, oppLeads: {}, oppBrought: {}, myBrought: {}, myPicks: [], pick, oppPick, fallbacks: 0, errors: [], loss: null, win: null, lossFlow: null,
+  const picks4 = [{}, {}];
+  const r = { n: 0, asked: n, crashed: 0, wins: [0, 0], ties: 0, turns: 0, myLeads: {}, oppLeads: {}, oppBrought: {}, myBrought: {}, myPicks: [], oppPicks: [], pick, oppPick, fallbacks: 0, errors: [], loss: null, win: null, lossFlow: null,
     rp: prefer.length ? { plans: PW, g: 0, won: 0, aiG: 0, aiWon: 0 } : null };
   const wins = [], L = { n: 0, turns: 0, lead: [{}, {}], t: [] }, G = { n: 0, w: 0, tag: [{}, {}], ev: {} };
   for (let i = 0; i < n; i++) {
@@ -73,12 +73,12 @@ function play(job) {
       const idx = c.replace('team ', '').split(',').map(x => +x.trim() - 1);
       const sets = s === 0 ? setsA : setsB;
       const lead = idx.slice(0, 2).map(k => sets[k].species).join(' + ');
+      /* the whole choice: lead in order, back as a pair (its order does not matter) */
+      const back = idx.slice(2).map(k => sets[k].species).sort(), pk = lead + ' | ' + back.join(' + ');
+      const P = picks4[s][pk] || (picks4[s][pk] = { lead: idx.slice(0, 2).map(k => sets[k].species), back, g: 0, w: 0 }); P.g++; if (won) P.w++;
       if (s === 0) {
         const L = r.myLeads[lead] || (r.myLeads[lead] = { g: 0, w: 0 }); L.g++; if (won) L.w++;
         for (const k of idx) { const b = r.myBrought[sets[k].species] || (r.myBrought[sets[k].species] = { g: 0, w: 0 }); b.g++; if (won) b.w++; }
-        /* the whole choice: lead in order, back as a pair (its order does not matter) */
-        const back = idx.slice(2).map(k => sets[k].species).sort(), pk = lead + ' | ' + back.join(' + ');
-        const P = picks4[pk] || (picks4[pk] = { lead: idx.slice(0, 2).map(k => sets[k].species), back, g: 0, w: 0 }); P.g++; if (won) P.w++;
       } else {
         r.oppLeads[lead] = (r.oppLeads[lead] || 0) + 1;
         for (const k of idx) r.oppBrought[sets[k].species] = (r.oppBrought[sets[k].species] || 0) + 1;
@@ -97,7 +97,7 @@ function play(job) {
   if (!r.n) throw new Error(r.errors[0] || 'nessuna partita conclusa');
   r.lossFlow = sumLoss(L);
   Object.assign(r, sumGames(G));
-  r.myPicks = Object.keys(picks4).map(k => picks4[k]).sort((a, b) => b.g - a.g || b.w - a.w).slice(0, 30);
+  [r.myPicks, r.oppPicks] = picks4.map(p => Object.keys(p).map(k => p[k]).sort((a, b) => b.g - a.g || b.w - a.w).slice(0, 30));
   /* the won game for the "winning" flowchart: my lead that won most often, then the game closest to the median length */
   if (wins.length) {
     const byLead = {}; wins.forEach(w => { byLead[w.lead] = (byLead[w.lead] || 0) + 1; });
