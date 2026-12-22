@@ -31,6 +31,8 @@ exports.atChoice = function (b, side, choice, m) {
     const d = b.dex.moves.get(mv.id);
     const foes = side.foe.active.filter(alive);
     if (d.category === 'Status' || FOCUS.has(d.id)) inc(m, 'c:' + d.id);
+    // attacks with a secondary effect other than a stat drop on the target (status, flinch, confusion), by probability
+    if (d.category !== 'Status' && d.id !== 'fakeout') { const x = (d.secondaries || []).filter(e => e.status || e.volatileStatus || ['direclaw', 'triattack'].includes(d.id)); inc(m, 'sec:' + (x.length ? (x[0].chance >= 100 ? 'sure' : x[0].chance >= 20 ? '20-99' : '10') : 'none')); }
     // attacks whose type an ability changes (Pixilate, Aerilate, Refrigerate, Dragonize, Liquid Voice), Weather Ball
     if (d.category !== 'Status' && ((d.type === 'Normal' && ['pixilate', 'aerilate', 'refrigerate', 'galvanize', 'dragonize'].includes(me.ability)) || (d.flags.sound && me.ability === 'liquidvoice'))) inc(m, 'ate:' + d.id);
     if (d.id === 'weatherball') inc(m, 'wb:' + (b.field.weather || 'none'));

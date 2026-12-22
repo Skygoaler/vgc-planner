@@ -29,6 +29,10 @@
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
+  // Battle seed of game n. The engine's generator is linear: seeds that differ in one word only (n, n+1, ...) give
+  // rolls that move together from game to game, so that "it hits" and "its secondary effect happens" were linked
+  // (30% effects of moves with accuracy below 100 happened 37% of the time on turn 1). All four words are mixed.
+  function gameSeed(n) { return seedFrom(rngFrom(Math.imul(n, 0x9E3779B1) ^ 0x5EED)); }
   function softmaxPick(items, score, temp, rnd) {
     if (!items.length) return null;
     const best = Math.max(...items.map(score));
@@ -358,18 +362,23 @@
       if (danger) score *= 0.45;
     }
     if (pulledIfBase) { score *= 0.5; for (const x of dealt) x.d *= 0.5; }
-    else if (score > -5) score += dropValue(ctx, m, targets, kills) + pivotValue(ctx, m, myPr);
+    else if (score > -5) score += dropValue(ctx, m, targets, kills) + secondaryValue(ctx, m, targets, kills, myPr) + pivotValue(ctx, m, myPr);
     return { score, kills, dealt, pib: pulledIfBase };
   }
 
-  // A sure stat drop on the targets (Icy Wind, Electroweb, Rock Tomb, Bulldoze, Snarl, Breaking Swipe...): Speed by
+  // Stat drops on the targets, weighted by their probability: sure ones (Icy Wind, Electroweb, Rock Tomb, Bulldoze, Snarl, Breaking Swipe...) and
+  // possible ones (Moonblast, Earth Power, Shadow Ball...): Speed by
   // the speed match-ups with my active Pokemon it turns (none under Trick Room), Attack / Sp. Atk by how much the
   // target hurts my side with that category. Blocked by Covert Cloak, Shield Dust, Sheer Force on the user, Clear
   // Body and similar; Defiant / Competitive punish it.
   const DROP_BLOCK_AB = ['clearbody', 'whitesmoke', 'fullmetalbody', 'mirrorarmor', 'shielddust'];
   function dropValue(ctx, m, targets, kills) {
-    const sec = m.secondary;
-    if (!sec || sec.chance !== 100 || !sec.boosts || ctx.me.hasAbility('sheerforce')) return 0;
+    if (ctx.me.hasAbility('sheerforce')) return 0;
+    let v = 0;
+    for (const sec of m.secondaries || []) if (sec.boosts) v += secChance(ctx, m, sec) * dropOf(ctx, m, sec.boosts, targets, kills);
+    return v;
+  }
+  function dropOf(ctx, m, b, targets, kills) {
     const { battle } = ctx;
     const mine = ctx.mine.filter(alive);
     let v = 0;
@@ -379,7 +388,6 @@
       if (t.hasAbility(['defiant', 'competitive'])) { v -= 12; continue; }
       if (t.volatiles.substitute) continue;
       const acc = accuracyOf(battle, ctx.me, t, m);
-      const b = sec.boosts;
       if (b.spe && t.boosts.spe > -6 && !battle.field.pseudoWeather.trickroom) {
         const ts = speedOf(t), k = 2 / (2 - b.spe);
         v += acc * 9 * mine.filter(p => ts > speedOf(p) && ts * k < speedOf(p)).length;
@@ -392,6 +400,59 @@
           if (h.id && battle.dex.moves.get(h.id).category === cat) hurt = Math.max(hurt, Math.min(1, h.dmg / Math.max(1, p.hp)));
         }
         v += acc * 12 * hurt;
+      }
+      // Def / Sp. Def: how much my active Pokemon hurt it with that category
+      for (const [stat, cat] of [['def', 'Physical'], ['spd', 'Special']]) {
+        if (!b[stat] || t.boosts[stat] <= -6) continue;
+        let hurt = 0;
+        for (const p of mine) {
+          const h = bestHit(battle, p, t);
+          if (h.id && battle.dex.moves.get(h.id).category === cat) hurt = Math.max(hurt, Math.min(1, h.dmg / Math.max(1, t.hp)));
+        }
+        v += acc * 12 * -b[stat] * hurt;
+      }
+      if (b.accuracy && t.boosts.accuracy > -6) v += acc * 8;
+    }
+    return v;
+  }
+  // Probability that a secondary effect happens when the move hits: Serene Grace doubles it, every hit of a
+  // multi-hit move rolls again.
+  function secChance(ctx, m, sec) {
+    let p = (sec.chance === undefined ? 100 : sec.chance) / 100;
+    if (ctx.me.hasAbility('serenegrace')) p = Math.min(1, 2 * p);
+    return 1 - Math.pow(1 - p, hitsOf(m, ctx.me));
+  }
+  // The other secondary effects, at their expected value (probability x what the effect is worth): status, flinch
+  // (only on a target that has not moved yet), confusion, boosts of the user (Ancient Power, Meteor Mash...).
+  // Nothing on a target the move knocks out. Fake Out's flinch is scored in actionsFor.
+  const SEC_STATUS = { direclaw: ['psn', 'par', 'slp'], triattack: ['brn', 'par', 'frz'] }; // one of the three at random
+  function secondaryValue(ctx, m, targets, kills, myPr) {
+    const { battle, me } = ctx;
+    if (!m.secondaries || m.id === 'fakeout' || me.hasAbility('sheerforce')) return 0;
+    const foes = targets.filter(t => !t.isAlly(me));
+    const mold = me.hasAbility(['moldbreaker', 'teravolt', 'turboblaze']);
+    let v = 0;
+    for (const sec of m.secondaries) {
+      const p = secChance(ctx, m, sec);
+      if (sec.self && sec.self.boosts && foes.length) {
+        const up = Object.entries(sec.self.boosts).reduce((s, [k, n]) => s + (me.boosts[k] < 6 ? n : 0), 0);
+        const th = ctx.threat.get(me);
+        v += p * accuracyOf(battle, me, foes[0], m) * 9 * up * (th && th.dmg >= me.hp ? 0.3 : 1); // lost if I faint
+      }
+      const sts = sec.status ? [sec.status] : SEC_STATUS[m.id] || [];
+      if (!sts.length && !sec.volatileStatus) continue;
+      for (const t of foes) {
+        if (kills.includes(t) || t.item === 'covertcloak' || (t.hasAbility('shielddust') && !mold)) continue;
+        if (t.volatiles.substitute && !m.flags.bypasssub && !me.hasAbility('infiltrator')) continue;
+        let x = 0;
+        for (const st of sts) if (!statusBlocked(battle, me, t, { status: st, secondary: true })) x += statusValue(battle, ctx, t, st) / sts.length;
+        if (sec.volatileStatus === 'flinch' && (mold || !t.hasAbility('innerfocus'))) {
+          let hit = 0, pr = 0;
+          for (const q of ctx.mine.filter(alive)) { const h = bestHit(battle, t, q), d = Math.min(1, h.dmg / Math.max(1, q.hp)); if (d > hit) { hit = d; pr = h.pr; } }
+          if (actsFirst(battle, me, myPr, t, pr)) x += 25 + 30 * hit; // like Fake Out
+        } else if (sec.volatileStatus === 'confusion' && !t.volatiles.confusion && (mold || !t.hasAbility('owntempo'))
+          && !(battle.field.isTerrain('mistyterrain') && t.isGrounded())) x += 14;
+        v += p * accuracyOf(battle, me, t, m) * x;
       }
     }
     return v;
@@ -693,11 +754,13 @@
     if (st === 'par' && types.includes('Electric')) return true;
     if (st === 'brn' && types.includes('Fire')) return true;
     if ((st === 'psn' || st === 'tox') && (types.includes('Poison') || types.includes('Steel')) && !src.hasAbility('corrosion')) return true;
-    if (src.hasAbility('prankster') && types.includes('Dark') && !tgt.isAlly(src)) return true;
+    // secondary effects of attacks: Prankster, Good as Gold and Magic Bounce concern only status moves
+    if (st === 'frz' && (types.includes('Ice') || ['sunnyday', 'desolateland'].includes(battle.field.effectiveWeather()))) return true;
+    if (!m.secondary && src.hasAbility('prankster') && types.includes('Dark') && !tgt.isAlly(src)) return true;
     const mold = src.hasAbility(['moldbreaker', 'teravolt', 'turboblaze']);
     if (!mold) {
       const ab = tgt.ability;
-      if ((ST_IMMUNE_AB[st] || []).includes(ab) || ab === 'purifyingsalt' || ab === 'comatose' || ab === 'goodasgold' || ab === 'magicbounce') return true;
+      if ((ST_IMMUNE_AB[st] || []).includes(ab) || ab === 'purifyingsalt' || ab === 'comatose' || (!m.secondary && (ab === 'goodasgold' || ab === 'magicbounce'))) return true;
       if (ab === 'leafguard' && ['sunnyday', 'desolateland'].includes(battle.field.effectiveWeather())) return true;
       const mate = tgt.side.active.find(q => alive(q) && q !== tgt);
       if (mate && (ST_ALLY_AB[st] || []).includes(mate.ability)) return true;
@@ -713,7 +776,7 @@
   // Value of putting status st on the foe t (it can be affected): sleep 30; burn by how much t hurts my side with
   // physical moves; paralysis by the speed match-ups it turns (t faster than my Pokemon, no Trick Room); poison 16.
   function statusValue(battle, ctx, t, st) {
-    if (st === 'slp') return 30;
+    if (st === 'slp' || st === 'frz') return 30;
     const mine = ctx.mine.filter(alive);
     if (st === 'brn') {
       if (t.hasAbility(['guts', 'magicguard'])) return 2;
@@ -1364,7 +1427,7 @@
       for (const { a, o } of order) {
         if (hp.get(a) <= 0) continue;
         if (a.status === 'slp' || a.status === 'frz') { if (t === 0) continue; }
-        const k = a.status === 'par' ? 0.875 : 1;
+        const k = (a.status === 'par' ? 0.875 : 1) * (a.volatiles.confusion ? 0.67 : 1); // may hit itself instead
         for (const x of o.hits) if (hp.get(x.f) > 0) hp.set(x.f, Math.max(0, hp.get(x.f) - x.d * k));
       }
       // end of turn: sandstorm, burn, poison, Salt Cure, Leech Seed, Leftovers / Black Sludge, Grassy Terrain
@@ -1720,5 +1783,5 @@
     return 'team ' + lead.concat(sub.filter(i => !lead.includes(i))).map(i => i + 1).join(', ');
   }
 
-  g.VGCAI = { rngFrom, estimate, chooseTeam, chooseMoves, chooseSwitches, matchup, evaluate, solve, planTerm, SEARCH_DEFAULTS };
+  g.VGCAI = { rngFrom, gameSeed, estimate, chooseTeam, chooseMoves, chooseSwitches, matchup, evaluate, solve, planTerm, SEARCH_DEFAULTS };
 })(typeof window !== 'undefined' ? window : globalThis);

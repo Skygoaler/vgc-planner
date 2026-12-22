@@ -320,6 +320,39 @@ Kingambit in back; nessuna strategia contro i team dei replay persi o con solo 3
 Non è una modifica del gioco dell'IA (nessuna misura di forza da fare): cambia solo chi porta in alcune partite.
 Le mosse del primo turno dei replay non si usano: il riassunto salvato non ha il log.
 
+### Effetti secondari casuali e seed delle partite (dal 22/12/2026)
+**Motore**: applica gli effetti secondari con la probabilità giusta. Prova: 51 mosse dei top team con effetto secondario,
+1500 turni l'una (scottatura, veleno, paralisi, gelo, sonno di Dire Claw, tentennamento, confusione, cali e aumenti): le
+percentuali misurate corrispondono a quelle attese. Serene Grace le raddoppia, Sheer Force, Covert Cloak e Shield Dust le azzerano,
+Inner Focus ferma solo il tentennamento, Stench lo aggiunge. Non misurati: Throat Chop, Psychic Noise, Stone Axe, Upper Hand.
+
+**Difetto dei seed, corretto** (`VGCAI.gameSeed`, usato da `runner.js` e `ab.cjs`): la partita n usava il seed
+`[n, 1, 0x1234, 0x5678]`. Il generatore è lineare, quindi con seed che differiscono in una sola parola i tiri si
+muovono insieme da una partita all'altra: «la mossa colpisce» e «l'effetto scatta» erano legati. Al turno 1 Hurricane e
+Thunder davano l'effetto nel 37,5% dei colpi e Gunk Shot nel 37,4%, invece del 30%. Ora le quattro parole sono mescolate: 29-30%.
+Scarto quadratico medio dei tiri (atteso 1): vecchi seed 5,1, nuovi 1,05, seed casuali 1,1.
+Effetto sulle vittorie: 7 matchup, 1200 partite l'uno con l'IA veloce, vecchi contro nuovi seed: differenze da 0,3 a 3,2
+punti, tutte entro il margine (± 4 tra due serie). Stesso seed, stesso risultato vale ancora, ma le partite
+non sono le stesse di prima del 22/12.
+
+**IA**: gli attacchi contavano solo i cali sicuri al 100%. Ora `scoreDamaging` aggiunge il valore atteso (probabilità ×
+precisione × valore dell'effetto; Serene Grace, Sheer Force, Covert Cloak, Shield Dust, Substitute, colpi multipli; niente
+su un bersaglio che va KO):
+- `dropValue`: anche i cali possibili (Moonblast, Earth Power, Shadow Ball...), e i cali di Def / SpD e precisione;
+- `secondaryValue`: stati (`statusValue` con le immunità di `statusBlocked`; anche quelli sicuri, come Zap Cannon),
+  tentennamento 25 + 30 × la minaccia del bersaglio solo se chi attacca muove prima, confusione 14, aumenti propri 9 per livello;
+- `evaluate`: un Pokémon confuso fa il 67% del danno nella corsa.
+
+Misure contro la versione precedente: IA veloce 50,0% su 2000 (± 2,2) e 50,2% su 2000 con team che hanno queste mosse;
+IA che prevede **50,5% su 840** (± 3,5). Attacchi con stato, tentennamento o confusione scelti dall'IA che prevede
+(nuova / vecchia): sicuri 148 / 128, 20-99% 770 / 731, 10% 1242 / 1216, senza effetto 7118 / 7178 (metriche `sec:`). A parità di potenza (Headbutt e Facade) sceglie
+quella col tentennamento contro un bersaglio più lento; con Covert Cloak o un bersaglio più veloce non cambia nulla.
+0 differenze di stato (9.176 controlli con l'IA veloce, 1.290 con l'IA che prevede), 0 partite interrotte.
+2 scelte rifiutate per versione su 2000 partite con l'IA veloce (Froslass, «Protect is disabled»): c'erano già prima.
+
+Limite: la ricerca gioca ogni cella con un solo seed (`seeds: 1`), quindi nel singolo turno vede un solo esito possibile
+dell'effetto; la probabilità giusta la danno i punteggi dei candidati e la media su molti turni.
+
 ## Copertura delle meccaniche (18/12/2026)
 Due livelli. Il **motore** di Showdown applica tutte le regole di Champions: abilità, strumenti, Mega (una per partita),
 stati, meteo, campi, schermi, Tailwind, Trick Room, priorità. Su questo non c'è niente da modellare. L'**IA** invece decide
@@ -338,6 +371,7 @@ le mosse, e vede un effetto solo se una di queste parti lo conta:
 | **Mega** | Mega o forma base ogni turno; al preview la migliore tra «megaevolve X» e «nessuna»; redirect perso con la Mega | `megaOf`, `megaGain`, `megaSlot`, `withMegas`, `withNoMega`, `shieldValue`, `shieldPreview` | velocità della Mega dal turno dopo (motore corretto, stime del primo turno sulla forma base) |
 | **Strategia del team** | piani da set: meteo con chi lo porta e chi ne approfitta, Trick Room, Tailwind, Aurora Veil in neve, perish trap; lead che avvia il piano; mossa del piano sempre tra i candidati; lead, back e Mega dai replay vinti del giocatore contro un team simile (70% delle partite, `want`) | `previewInfo`, `planBonus`, `chooseTeam`, `planTerm`, `PLAN_MOVES` | nessun piano per campi (Psychic/Grassy Surge solo +0,25 al preview), setup (Calm Mind, Swords Dance, Dragon Dance) e schermi; al team preview la scelta dei 4 usa ancora anche il bonus fisso di `wxBenefit` (`planBonus`), oltre ai matchup ricalcolati nel meteo |
 | **Mosse di stato** | Protect (minaccia, non due di fila), Fake Out, Follow Me / Rage Powder, Helping Hand, Encore, Substitute, Parting Shot, boost su di sé, meteo, cura; stati con le immunità del bersaglio (sonno 30, scottatura sui fisici, paralisi per la velocità, veleno 16); Wide / Quick Guard, schermi, Haze, Trick, Coaching, Taunt, Yawn con un valore proprio | `scoreStatus`, `statusBlocked`, `statusValue`, `guardValue`, `screenValue`, `hazeValue`, `trickValue`, `coachingValue`, `tauntValue`, Fake Out in `actionsFor` | punteggio generico ancora per Disable, Imprison, Fake Tears, Charm, Soak, Skill Swap, Psych Up, Leech Seed, Destiny Bond (1-4 set ciascuna); Encore non vede le mosse di stato non ancora usate; Trick con strumenti Choice scelta di rado (attaccanti forti) |
+| **Effetti secondari** | stati, tentennamento, confusione, cali e aumenti al loro valore atteso | `secondaryValue`, `dropValue`, `secChance` | Throat Chop, Psychic Noise, effetti al contatto (Static, Flame Body, Poison Touch) e Stench solo dal motore; un solo esito per turno nella ricerca |
 | **Controllo del danno** | Protect contro i colpi forti e per prendere tempo (avversario KO a fine turno, Tailwind / Trick Room / meteo avversari; inutile se vado KO a fine turno); Wide Guard contro gli spread e Quick Guard contro la priorità degli avversari in campo; schermi per la categoria che gli avversari usano; redirect, Intimidate nei cambi, cambi difensivi; schermi e scottatura nella corsa ai danni (via `getDamage`) | `scoreStatus`, `stallValue`, `guardValue`, `screenValue`, `switchInValue`, `quickSwitches`, `evaluate` | gli schermi valgono solo per i Pokémon in campo, non per i turni seguenti né per chi è in panchina |
 | **Controllo della velocità** | Tailwind (avversari superati solo col doppio), Trick Room (media delle velocità), turni rimasti nella valutazione; Thunder Wave e paralisi per i confronti che cambiano; Icy Wind, Electroweb, Rock Tomb, Bulldoze per i confronti che cambiano (Covert Cloak, Clear Body, Defiant); Choice Scarf, abilità meteo; priorità; U-turn / Volt Switch / Flip Turn col valore del cambio | `scoreStatus`, `statusValue`, `dropValue`, `pivotValue`, `speedTerm`, `speedPlain`, `actsFirst`, `evaluate` | Scary Face e String Shot col punteggio generico (nessun set nei top team); il calo di velocità conta solo per i Pokémon in campo |
 

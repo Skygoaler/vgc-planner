@@ -28,7 +28,7 @@
     const opt = Array.isArray(ai) ? ai : [ai, ai];
     const ais = opt.map(o => Object.assign({}, VGCAI.SEARCH_DEFAULTS, o || {}));
     const rnd = VGCAI.rngFrom(seed * 7919 + 17);
-    const battle = new PS.Battle({ formatid: FORMAT, seed: [seed & 0xffff, (seed >>> 16) + 1, 0x1234, 0x5678] });
+    const battle = new PS.Battle({ formatid: FORMAT, seed: VGCAI.gameSeed(seed) });
     battle.setPlayer('p1', { name: names[0], team: setsA });
     battle.setPlayer('p2', { name: names[1], team: setsB });
     const picks = []; const errors = [];

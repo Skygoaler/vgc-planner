@@ -108,7 +108,7 @@ if (isMainThread) {
   function playOne(setsA, setsB, seed, mods, labels) {
     const opts = mods.map(M => Object.assign({}, M.SEARCH_DEFAULTS, mode === 'fast' ? { mode: 'heuristic' } : {}));
     const rnd = NEW.rngFrom(seed * 7919 + 17);
-    const battle = new PS.Battle({ formatid: FORMAT, seed: [seed & 0xffff, (seed >>> 16) + 1, 0x1234, 0x5678] });
+    const battle = new PS.Battle({ formatid: FORMAT, seed: NEW.gameSeed(seed) });
     battle.setPlayer('p1', { name: 'A', team: setsA });
     battle.setPlayer('p2', { name: 'B', team: setsB });
     const caches = [undefined, undefined];
