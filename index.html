@@ -1735,8 +1735,10 @@ var READY=Promise.all([
     var mega=null;Object.keys(D.species).some(function(k){var a=D.species[k];if(a[8]===s.id&&a[4]&&a[4]===set.item){mega=a[0];return true}});
     hint('h-it',mega?['Per usare la Mega scegli «'+mega+'» come Pokémon']:[set.item?'':'Nessuno strumento']);
   }
+  /* cambio di Pokémon: strumento, abilità, natura, SP e mosse del vecchio si azzerano. Tra forma base e Mega (o tra due Mega) è lo stesso Pokémon: restano */
   function newSpecies(id){
-    var set=team[sel],old=S(set.s),s=S(id);set.s=id;
+    var set=team[sel],old=S(set.s),s=S(id),root=function(x){return x&&(isMega(x)?x.base:x.id)};set.s=id;
+    if(root(old)!==root(s)){set.item='';set.ab='';set.nat='Hardy';set.sp=[0,0,0,0,0,0];set.mv=['','','','']}
     /* la Megapietra della Mega di prima non resta al nuovo Pokémon */
     if(isMega(s))set.item=s.req;else if((set.item&&D.items.indexOf(set.item)<0)||(old&&isMega(old)&&set.item===old.req))set.item='';
     var opts=abOptions(s);if(opts.indexOf(set.ab)<0)set.ab=opts[0]||'';
