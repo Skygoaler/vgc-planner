@@ -86,7 +86,7 @@
       switch (t) {
         case 'turn': out.push(''); out.push(`== Turno ${p[2]}`); break;
         case 'switch': case 'drag': out.push(`${nick(p[2])} entra in campo (${pct(p[4])})`); break;
-        case 'move': out.push(`${nick(p[2])} usa ${p[3]}${p[4] && !p[4].startsWith('[') && p[4] !== p[2] && !p.includes('[spread]') && !/\[spread\]/.test(line) ? ' su ' + nick(p[4]) : ''}${p.includes('[miss]') ? ' (manca)' : ''}${p.slice(5).some(x => x === '[still]' || x.startsWith('[notarget]')) ? ' (nessun bersaglio)' : ''}`); break;
+        case 'move': out.push(`${nick(p[2])} usa ${p[3]}${p[4] && !p[4].startsWith('[') && p[4] !== p[2] && !p.includes('[spread]') && !/\[spread\]/.test(line) ? ' su ' + nick(p[4]) : ''}${p.includes('[miss]') ? ' (manca)' : ''}${p.slice(5).some(x => x.startsWith('[notarget]')) ? ' (nessun bersaglio)' : ''}`); break;
         case '-damage': out.push(`   ${nick(p[2])} -> ${pct(p[3])}${from ? ' (' + from + ')' : ''}`); break;
         case '-heal': out.push(`   ${nick(p[2])} recupera -> ${pct(p[3])}${from ? ' (' + from + ')' : ''}`); break;
         case 'faint': out.push(`   ${nick(p[2])} va KO`); break;
@@ -165,6 +165,7 @@
           cur.acts.push(row);
           mv = { row, user: s, hit: false, miss: p.includes('[miss]'), prot: false, imm: false, fail: false };
         } break;
+        case '-anim': { const tg = slot(p[4]); if (mv && !mv.row[3] && !mv.row[5] && tg && tg !== mv.user) mv.row[3] = sp[tg] || null; break; } // Solar Beam in the sun, Electro Shot in the rain: the target comes here
         case 'cant': close(); if (s && sp[s]) cur.acts.push([sideOf(s), sp[s], (p[3] || '').replace('move: ', ''), null, 5, 0]); break;
         case '-miss': if (mv) mv.miss = true; break;
         case '-immune': if (mv) mv.imm = true; break;

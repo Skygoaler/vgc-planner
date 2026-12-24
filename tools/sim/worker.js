@@ -10,8 +10,7 @@
  *      ai 'smart' = the search AI of ai.js (looks ahead, about 8 times slower), 'fast' or missing = the quick heuristic AI
  * out: { type:'progress', key, done, n }   every 10 games
  *      { type:'result', key, r:{ n (games finished), asked, crashed (engine exceptions, left out), wins, ties, winRate, avgTurns, myLeads:{lead:{g,w}}, oppLeads:{lead:n},
- *                                oppBrought:{species:n}, myBrought:{species:{g,w}}, myPicks:[{lead:[sp,sp],back:[sp,sp],g,w,mega:{Mega species: games it evolved in}}] (most played first), oppPicks (the same for the opponent; w = games I won), pick, oppPick (as asked or null), fallbacks, errors, lose:{game,turns,losses,ok,fin,key,flow,lines}|null (a lost game, pickLoss below),
- *                                win:{game,turns,lead,leadWins,wins,flow,lines}|null (a won game, see VGCSim.flow),
+ *                                oppBrought:{species:n}, myBrought:{species:{g,w}}, myPicks:[{lead:[sp,sp],back:[sp,sp],g,w,mega:{Mega species: games it evolved in}}] (most played first), oppPicks (the same for the opponent; w = games I won), pick, oppPick (as asked or null), fallbacks, errors, flows:{win:[game x1-3], lose:[game x1-3]} (showGames, below),
  *                                strat, keys (sumGames, below; saved, not shown), plan:[mine, the opponent's] (plansOf, below)|null } }
  *      { type:'error', key, error }
  * Same seed, same result: game i uses seed+i, like VGCSim.run.
@@ -51,9 +50,9 @@ function play(job) {
   };
   const fixedFor = i => { const k = planOf(i); return k < 0 ? fixed0 : [{ lead: prefer[k].lead, must: prefer[k].must || [], mega: prefer[k].mega }, oppFixed]; };
   const picks4 = [{}, {}];
-  const r = { n: 0, asked: n, crashed: 0, wins: [0, 0], ties: 0, turns: 0, myLeads: {}, oppLeads: {}, oppBrought: {}, myBrought: {}, myPicks: [], oppPicks: [], pick, oppPick, fallbacks: 0, errors: [], lose: null, win: null,
+  const r = { n: 0, asked: n, crashed: 0, wins: [0, 0], ties: 0, turns: 0, myLeads: {}, oppLeads: {}, oppBrought: {}, myBrought: {}, myPicks: [], oppPicks: [], pick, oppPick, fallbacks: 0, errors: [], flows: null,
     rp: prefer.length ? { plans: PW, g: 0, won: 0, aiG: 0, aiWon: 0 } : null };
-  const wins = [], losses = [], G = { n: 0, w: 0, tag: [{}, {}], ev: {} };
+  const games = [], G = { n: 0, w: 0, tag: [{}, {}], ev: {} };
   for (let i = 0; i < n; i++) {
     let g;
     /* a game the engine cannot finish (an exception inside Showdown) is left out and counted */
@@ -89,33 +88,22 @@ function play(job) {
     });
     const myLead = g.flow.lead.st[0].map(x => x[0]).join(' + ');
     readGame(G, g, won, myLead);
-    if (won) wins.push({ i, lead: myLead, turns: g.turns });
-    else if (g.winner === 1) losses.push({ i, turns: g.turns, flow: g.flow, four: g.picks.map(c => c.replace('team ', '').split(',').map(x => +x.trim() - 1).sort().join()) });
+    if (g.winner >= 0) games.push(gameOf(g, i, 0));
     if ((i + 1) % 10 === 0 && i + 1 < n) postMessage({ type: 'progress', key: job.key, done: i + 1, n });
   }
   if (!r.n) throw new Error(r.errors[0] || 'nessuna partita conclusa');
   Object.assign(r, sumGames(G));
   [r.myPicks, r.oppPicks] = picks4.map(p => Object.keys(p).map(k => p[k]).sort((a, b) => b.g - a.g || b.w - a.w).slice(0, 30));
   r.plan = plansOf(setsA, setsB, [r.myPicks[0], r.oppPicks[0]], [pick, oppPick]);
-  const best = pickLoss(losses, r.plan, [r.myPicks[0], r.oppPicks[0]].map((p, s) => p.idx.map(k => (s ? setsB : setsA)[k].species)), [r.myPicks[0], r.oppPicks[0]].map(p => p.idx.slice().sort().join()));
-  if (best) {
-    try { /* the same seed with the readable log: identical game */
-      const again = VGCSim.playOne(setsA, setsB, seed + best.i, names, true, ai, fixedFor(best.i));
-      r.lose = { game: best.i + 1, turns: again.turns, losses: losses.length, ok: best.ok, fin: best.fin, key: best.key, flow: again.flow, lines: again.lines };
-    } catch (err) { /* no flowchart */ }
-  }
+  const show = i => VGCSim.playOne(setsA, setsB, seed + i, names, true, ai, fixedFor(i));
+  /* one more game with the usual four of both sides (not told to the foe, unless the user fixed them); it does not count in the percentages */
+  const want = [r.myPicks[0], r.oppPicks[0]].map((p, s) => {
+    if ([pick, oppPick][s]) return [team(pick), oppFixed][s];
+    const mg = evolved(p); return { lead: p.idx.slice(0, 2), must: p.idx.slice(2), mega: mg ? p.idx.find(k => (s ? setsB : setsA)[k].species === mg) : null };
+  });
+  const more = k => VGCSim.playOne(setsA, setsB, seed + EXTRA + k, names, true, ai, want);
+  r.flows = showGames(games, [r.myPicks, r.oppPicks], r.plan, tops => plansOf(setsA, setsB, tops, [pick, oppPick]), show, job.ai === 'smart' ? more : null);
   [r.myPicks, r.oppPicks].forEach(l => l.forEach(p => { delete p.idx; delete p.fin; }));
-  /* the won game for the "winning" flowchart: my lead that won most often, then the game closest to the median length */
-  if (wins.length) {
-    const byLead = {}; wins.forEach(w => { byLead[w.lead] = (byLead[w.lead] || 0) + 1; });
-    const lead = Object.keys(byLead).sort((a, b) => byLead[b] - byLead[a])[0];
-    const c = wins.filter(w => w.lead === lead), med = c.map(w => w.turns).sort((a, b) => a - b)[c.length >> 1];
-    const w = c.slice().sort((a, b) => Math.abs(a.turns - med) - Math.abs(b.turns - med) || a.i - b.i)[0];
-    try {
-      const again = VGCSim.playOne(setsA, setsB, seed + w.i, names, true, ai, fixedFor(w.i));
-      r.win = { game: w.i + 1, turns: again.turns, lead, leadWins: c.length, wins: wins.length, flow: again.flow, lines: again.lines };
-    } catch (err) { /* no flowchart */ }
-  }
   r.avgTurns = +(r.turns / r.n).toFixed(1); delete r.turns;
   r.winRate = +(100 * r.wins[0] / r.n).toFixed(1);
   r.ai = job.ai === 'smart' ? 'smart' : 'fast';
@@ -136,32 +124,71 @@ function plansOf(setsA, setsB, tops, fixed) {
   } catch (err) { return null; }
 }
 
-/* The lost game for the "losing" flowchart: the one where the opponent's plan works best. My key Pokemon are the one that closes my
- * plan and those its finisher does not beat (its obstacles among my four). In a loss all my four faint, so what counts is that the
- * key ones fall first; then that its finisher is on the field and survives, that its speed control goes up, that both sides brought
- * their usual four. out: { i, ok (finisher alive at the end and a key Pokemon among my first two KOs),
- *   fin: { sp, turn (of its KO, 0 = alive) }|null when it never came in, key: [{ sp, close (it closes my plan), turn, by, mv (the hit that KOed it, null if not a move) }] by turn } */
+/* The games of the two flowcharts: for each side that wins, the main plan and up to two others. The main one is a game with the leads (then the
+ * fours) both sides bring most often, the ones the page writes above; when no such game was won by that side, up to TRIES more are played with
+ * those fours (Deep-Sim only); if it still never wins, the closest game. The others: its next leads with most wins. Within a group, the game where the
+ * plan of the winner works best. The key Pokemon of the loser are the one that closes its plan and those the winner's finisher does not beat (among its
+ * four): in a loss all four faint, so what counts is that the key ones fall first; then that the finisher is on the field and survives, that its speed
+ * control goes up, a typical length.
+ * game: { game (its number, 0 = one of the extra ones), turns, main, lead: [0/1 x2] (main: is the lead of each side the usual one?), n (wins of that side
+ *   with this lead), of (its wins), ok (finisher alive at the end and a key Pokemon among the first two KOs), fin: { sp, turn (of its KO, 0 = alive) }|null
+ *   when it never came in, key: [{ sp, close (it closes the loser's plan), turn, by, mv (the hit that KOed it, null if not a move) }] by turn,
+ *   plan (not in the main one: [mine, his] with the fours of that game), flow, lines (main one only) } */
+const EXTRA = 1000000, TRIES = 6;
+const leadKey = idx => idx.slice(0, 2).sort().join(), fourKey = idx => idx.slice().sort().join();
+function gameOf(g, i, extra) {
+  const idx = g.picks.map(c => c.replace('team ', '').split(',').map(x => +x.trim() - 1));
+  return { i, extra, w: g.winner, turns: g.turns, flow: g.flow, lines: g.lines, lead: idx.map(leadKey), four: idx.map(fourKey), idx };
+}
+function showGames(games, picks, plan, plansFor, show, more) {
+  const usual = picks.map(l => ({ lead: leadKey(l[0].idx), four: fourKey(l[0].idx) }));
+  const tier = (g, W) => (g.lead[W] === usual[W].lead ? 4 : 0) + (g.lead[1 - W] === usual[1 - W].lead ? 2 : 0) + (g.four[0] === usual[0].four && g.four[1] === usual[1].four ? 1 : 0);
+  const all = games.slice(), out = {};
+  if (more) for (let k = 0; k < TRIES && [0, 1].some(W => !all.some(g => g.w === W && tier(g, W) >= 6)); k++) {
+    try { all.push(gameOf(more(k), k, 1)); } catch (err) { /* one less */ }
+  }
+  [0, 1].forEach(W => {
+    const L = all.filter(g => g.w === W), real = games.filter(g => g.w === W), res = out[W ? 'lose' : 'win'] = [];
+    if (!L.length) return;
+    const add = (c, pl, main) => {
+      const b = pickGame(c, W, pl), n = real.filter(g => g.lead[W] === b.g.lead[W]).length;
+      let again = b.g; if (!b.g.extra) { try { again = show(b.g.i); } catch (err) { return; } }
+      res.push({ game: b.g.extra ? 0 : b.g.i + 1, turns: again.turns, main, lead: [0, 1].map(s => b.g.lead[s] === usual[s].lead ? 1 : 0), n, of: real.length, ok: b.ok, fin: b.fin, key: b.key, plan: main ? null : pl, flow: again.flow, lines: main ? again.lines : null });
+    };
+    const best = Math.max(...L.map(g => tier(g, W)));
+    add(L.filter(g => tier(g, W) === best), plan, true);
+    const by = {}; real.forEach(g => { if (g.lead[W] !== usual[W].lead) (by[g.lead[W]] = by[g.lead[W]] || []).push(g); });
+    if (best < 4) delete by[L.find(g => tier(g, W) === best).lead[W]];
+    Object.keys(by).sort((a, b) => by[b].length - by[a].length).slice(0, 2).forEach(k => {
+      /* its most played four with that lead, against the usual four of the other side when there is such a game */
+      const c = by[k], top = picks[W].find(p => c.some(g => g.four[W] === fourKey(p.idx) && leadKey(p.idx) === k)) || picks[W][0];
+      const same = c.filter(g => g.four[W] === fourKey(top.idx)), base = same.length ? same : c, vs = base.filter(g => g.lead[1 - W] === usual[1 - W].lead), pool = vs.length ? vs : base;
+      const foe = picks[1 - W].find(p => p.idx.join() === pool[0].idx[1 - W].join()) || picks[1 - W][0], f2 = pool.filter(g => g.four[1 - W] === fourKey(foe.idx));
+      add(f2.length ? f2 : pool, plansFor(W ? [foe, top] : [top, foe]), false);
+    });
+  });
+  return out;
+}
 const isMon = (a, sp) => { if (a === sp) return true; if (!/-Mega/.test(a)) return false; const b = a.replace(/-Mega.*$/, ''); return b === sp || sp.startsWith(b + '-') || b.startsWith(sp + '-'); };
-function pickLoss(losses, plan, four, usual) {
-  if (!losses.length) return null;
-  const A = plan && plan[0] && plan[0].a, B = plan && plan[1] && plan[1].a;
-  const keys = A && B ? [A.p].concat(B.obs.map(o => o.foe).filter(x => x !== A.p && four[0].includes(x)).slice(0, 2)) : [];
-  const med = losses.map(x => x.turns).sort((a, b) => a - b)[losses.length >> 1];
-  const read = x => {
-    const T = x.flow.turns, kos = [];
+function pickGame(list, W, plan) {
+  const A = plan && plan[1 - W] && plan[1 - W].a, B = plan && plan[W] && plan[W].a, mine = plan && plan[1 - W] ? Object.keys(plan[1 - W].jobs) : [];
+  const keys = A && B ? [A.p].concat(B.obs.map(o => o.foe).filter(x => x !== A.p && mine.includes(x)).slice(0, 2)) : [];
+  const med = list.map(x => x.turns).sort((a, b) => a - b)[list.length >> 1];
+  const read = g => {
+    const T = g.flow.turns, kos = []; let finKo = 0;
     T.forEach(t => t.ko.forEach(k => {
-      if (k[0] === 1) { if (B && isMon(k[1], B.p)) x.finKo = t.n; return; }
-      const a = k[3] ? null : t.acts[k[2] - 1], hit = a && a[0] === 1 && a[4] === 0 && (a[3] === k[1] || a[5]) ? a : null;
+      if (k[0] === W) { if (B && isMon(k[1], B.p)) finKo = t.n; return; }
+      const a = k[3] ? null : t.acts[k[2] - 1], hit = a && a[0] === W && a[4] === 0 && (a[3] === k[1] || a[5] || !a[3]) ? a : null;
       kos.push({ name: k[1], turn: t.n, by: hit && hit[1], mv: hit && hit[2] });
     }));
     const key = keys.map(sp => { const n = kos.findIndex(k => isMon(k.name, sp)); return n < 0 ? null : { sp, close: sp === A.p, turn: kos[n].turn, by: kos[n].by, mv: kos[n].mv, n }; }).filter(Boolean).sort((a, b) => a.n - b.n);
-    const came = !!B && (x.flow.lead.st[1].some(m => isMon(m[0], B.p)) || T.some(t => t.sw.some(m => m[0] === 1 && isMon(m[1], B.p))));
-    const speed = B && B.speed && T.some(t => t.acts.some(a => a[0] === 1 && a[4] === 0 && a[2] === (B.speed === 'tailwind' ? 'Tailwind' : 'Trick Room')));
+    const came = !!B && (g.flow.lead.st[W].some(m => isMon(m[0], B.p)) || T.some(t => t.sw.some(m => m[0] === W && isMon(m[1], B.p))));
+    const speed = B && B.speed && T.some(t => t.acts.some(a => a[0] === W && a[4] === 0 && a[2] === (B.speed === 'tailwind' ? 'Tailwind' : 'Trick Room')));
     const early = key.reduce((s, k) => s + (3 - k.n) / 3, 0) / Math.max(1, keys.length);
-    const s = 3 * early + (came ? (x.finKo ? 1 : 3) : 0) + (speed ? 1 : 0) + (x.four[1] === usual[1] ? 1 : 0) + (x.four[0] === usual[0] ? 0.5 : 0);
-    return { i: x.i, s, far: Math.abs(x.turns - med), ok: came && !x.finKo && key.some(k => k.n < 2), fin: came ? { sp: B.p, turn: x.finKo || 0 } : null, key: key.map(k => ({ sp: k.sp, close: k.close, turn: k.turn, by: k.by, mv: k.mv })) };
+    const s = 3 * early + (came ? (finKo ? 1 : 3) : 0) + (speed ? 1 : 0);
+    return { g, s, far: Math.abs(g.turns - med), ok: came && !finKo && key.some(k => k.n < 2), fin: came ? { sp: B.p, turn: finKo } : null, key: key.map(k => ({ sp: k.sp, close: k.close, turn: k.turn, by: k.by, mv: k.mv })) };
   };
-  return losses.map(read).sort((a, b) => b.ok - a.ok || b.s - a.s || a.far - b.far || a.i - b.i)[0];
+  return list.map(read).sort((a, b) => b.ok - a.ok || b.s - a.s || a.far - b.far || a.g.extra - b.g.extra || a.g.i - b.g.i)[0];
 }
 
 /* every game, for "Strategie vincenti" and "Turni chiave" of the page: what each side did (tags) and the moments

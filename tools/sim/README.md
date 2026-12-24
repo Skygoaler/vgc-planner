@@ -586,14 +586,13 @@ ne scrive Inizio, Ostacoli, Chiusura e, per l'avversario, Come fermarlo. Le fras
 Il piano B si calcola con gli altri tre, senza chi è caduto. **Limite aperto in `gamePlans`** (trovato dal supervisore): Rage Powder vi conta come copertura anche
 contro Erba, Overcoat e Safety Goggles, che la ignorano (82 coperture su 329). Il riquadro le toglie; correggerlo nell'IA cambia le partite e va misurato.
 
-### La partita persa della flowchart (24/12/2026)
-Richiesta dell'utente: non più la media delle sconfitte, ma una partita vera in cui il piano dell'avversario toglie i miei Pokémon chiave. `pickLoss` in `worker.js`:
-- **Pokémon chiave**: chi chiude nel mio piano, più al massimo due dei miei 4 che chi chiude per lui non batte (`obs` del suo piano);
-- **scelta**: prima le sconfitte in cui il suo finisher è vivo alla fine e un mio Pokémon chiave è tra i primi due KO (`ok`); poi conta quanto presto cadono i
-  Pokémon chiave, il suo controllo della velocità, i 4 portati di solito, la durata tipica. Se nessuna sconfitta è `ok` la pagina dice «la più vicina al piano»;
-- `flow` di `runner.js` segna i KO senza mossa (meteo, contraccolpo, Life Orb): lì la pagina non nomina una mossa.
-Prova: 42 coppie di top team, 20 partite Fast-Sim: una sconfitta scelta ovunque ce n'era una; partite identiche a prima (60 su 60, log compreso). Circa 5 KB senza il log.
-`strat` e `keys` (strategie e turni chiave) si calcolano e si salvano ancora, ma la pagina non li mostra più.
+### Le partite delle flowchart (24/12/2026)
+Richiesta dell'utente: una partita vera col piano principale di chi vince, coi lead scritti nella scheda, e qualche piano alternativo. `showGames` e `pickGame` in `worker.js`, uguali per i due lati:
+- **piano principale**: tra le partite vinte da quel lato, quelle coi due lead più frequenti (poi con gli stessi 4). Se non ce ne sono, fino a 6 partite in più con quei 4, solo con Deep-Sim, senza dirli all'altra IA e fuori dalle percentuali. Se non basta, la più vicina, e la pagina lo dice;
+- **altri piani**: gli altri due lead con cui quel lato vince di più, col piano calcolato per quei 4;
+- **quale partita del gruppo**: quella in cui il piano di chi vince riesce meglio. I **Pokémon chiave** di chi perde sono chi doveva chiudere e fino a due dei suoi 4 che il finisher di chi vince non batte; conta quanto presto cadono, se il finisher resta vivo, il controllo della velocità, la durata tipica;
+- `flow` segna i KO senza mossa (meteo, contraccolpo, Life Orb) e prende da `-anim` il bersaglio di Solar Beam col sole.
+Da 25 a 50 KB per matchup. Le partite del campione non cambiano. `strat` e `keys` si calcolano e si salvano ancora, ma la pagina non li mostra più.
 
 **La Mega usata davvero (24/12/2026)**: `flow` segna la specie Mega in `fx`, il worker conta chi megaevolve per ogni scelta di 4 (`mega` in `myPicks`/`oppPicks`) e
 `matchPlan` riceve quella più frequente: con due Megapietre tra i 4 il piano mostrato fa megaevolvere quella (`gamePlans(…, only)`). Prima, coi 4 fissati e Fast-Sim, il piano

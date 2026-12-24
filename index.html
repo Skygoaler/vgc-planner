@@ -305,6 +305,7 @@ header.mt-head p{margin-inline:auto}
 .wr .big{font:700 19px/1.2 var(--f-display)}.wr .big small{font:400 13px/1.3 var(--f-body,inherit);color:var(--ink2)}
 .wr .track{display:flex}.wr .track i{display:block;height:100%}.wr .track i.w{background:#2e7d32}.wr .track i.l{background:#c62828}
 .thr details{font-size:14px}.thr summary{cursor:pointer;color:var(--accent);min-height:32px;display:flex;align-items:center}
+.flows{display:flex;flex-direction:column;gap:10px}.flows .seg{align-self:flex-start}
 .flow-btns{display:flex;flex-wrap:wrap;gap:8px}
 .fbtn{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;padding:6px 14px;text-align:left;flex:1 1 220px}
 .fbtn small{font-weight:400;color:var(--ink2);font-size:12px}
@@ -1985,8 +1986,8 @@ var READY=Promise.all([
     var jobs={};Object.keys(p.jobs).forEach(function(k){jobs[me(k)]={moves:p.jobs[k].moves,alone:p.jobs[k].alone.map(his)}});
     return {a:one(p.a),b:one(p.b),jobs:jobs};
   }
-  /* partita persa del worker (pickLoss): i Pokémon chiave diventano gli id dei due team */
-  function loseIds(l,me,his){return l?Object.assign({},l,{fin:l.fin&&{id:his(l.fin.sp),turn:l.fin.turn},key:l.key.map(function(k){return {id:me(k.sp),close:k.close,turn:k.turn,by:k.by,mv:k.mv}})}):null}
+  /* partite delle flowchart (showGames del worker): i Pokémon chiave e i piani diventano id dei due team; W = chi vince */
+  function flowIds(L,W,me,his){var a=W?his:me,b=W?me:his;return L.map(function(g){return Object.assign({},g,{fin:g.fin&&{id:a(g.fin.sp),turn:g.fin.turn},plan:g.plan&&[planIds(g.plan[0],me,his),planIds(g.plan[1],his,me)],key:g.key.map(function(k){return {id:b(k.sp),close:k.close,turn:k.turn,by:k.by,mv:k.mv}})})})}
   function simItem(e,r,myIds){
     var wr=r.winRate,p=wr/100,ci=Math.round(196*Math.sqrt(p*(1-p)/r.n));
     /* strategia dai miei replay vinti (r.rp del worker): nei «Dettagli» (detBox), con il confronto contro le partite in cui sceglie l'IA */
@@ -1995,7 +1996,7 @@ var READY=Promise.all([
       rp={g:r.rp.g,won:r.rp.won,aiG:r.rp.aiG,aiWon:r.rp.aiWon,n:r.rp.plans.reduce(function(t,p){return t+p.w},0),more:r.rp.plans.length-1,lead:top.lead,back:top.must}}
     var myN=namer(myIds),opN=namer(e.ids);
     return {rp:rp,plan:r.plan?[planIds(r.plan[0],myN,opN),planIds(r.plan[1],opN,myN)]:null,four:[fourOf(r.myPicks,myIds,r.pick,r.n),fourOf(r.oppPicks,e.ids,r.oppPick,r.n)],name:oppName(e),who:e.who,also:e.also.length?'Stesso team: '+e.also.join(', '):'',m:e.ids,link:e.t.link,score:e.score,
-      wr:wr,ci:ci,n:r.n,wins:r.wins[0],losses:r.wins[1],ties:r.ties,turns:r.avgTurns,rate:wr<35?3:wr<45?2:wr<55?1:0,why:e.why,lose:loseIds(r.lose,namer(myIds),namer(e.ids)),win:r.win||null,fallbacks:r.fallbacks,crashed:r.crashed||0,smart:r.ai==='smart',strat:r.strat||null,keys:r.keys||null};
+      wr:wr,ci:ci,n:r.n,wins:r.wins[0],losses:r.wins[1],ties:r.ties,turns:r.avgTurns,rate:wr<35?3:wr<45?2:wr<55?1:0,why:e.why,flows:r.flows?{win:flowIds(r.flows.win,0,myN,opN),lose:flowIds(r.flows.lose,1,myN,opN)}:null,fallbacks:r.fallbacks,crashed:r.crashed||0,smart:r.ai==='smart',strat:r.strat||null,keys:r.keys||null};
   }
   /* pulsante «Analizza»: aggiunge questo top team ai «Matchup specifici» (solo se è ancora nel meta attuale) */
   function goBtn(t,cls,label){
@@ -2114,11 +2115,12 @@ var READY=Promise.all([
     var box=el('div','four'),h=el('div','four-h'),g=el('div','four-g');
     h.append(el('b','',s?'Lui porta':'Tu porti'),document.createTextNode(f.fix?' i 4 scelti da te':f.g===f.n?' sempre questi 4':' nel '+pctOf(f.g,f.n)+'% delle partite (vinci il '+pctOf(f.w,f.g)+'%)'));
     [['Lead',f.lead],['Back',f.back]].forEach(function(y){var q=el('div','four-p');q.appendChild(el('span','four-l',y[0]));
-      y[1].forEach(function(id){var m=el('div','four-m'),up=f.mega&&isMegaId(id)&&f.mega[0]&&f.mega[0][0]===id,v=f.mega&&!up?baseId(id):id,im=el('span','four-i');im.appendChild(sprById(v,''));if(up){var ic=ficon('mega');ic.title='Megaevolve';im.appendChild(ic)}m.append(im,el('span','',nameOf(v)));q.appendChild(m)});g.appendChild(q)});
+      y[1].forEach(function(id){var m=el('div','four-m'),up=isMegaId(id)&&(f.mega?!!f.mega[0]&&f.mega[0][0]===id:!megaTwo(f)),v=f.mega&&!up?baseId(id):id,im=el('span','four-i');im.appendChild(sprById(v,''));if(up){var ic=ficon('mega');ic.title='Megaevolve';im.appendChild(ic)}m.append(im,el('span','',nameOf(v)));q.appendChild(m)});g.appendChild(q)});
     box.append(h,g);
     /* con due Megapietre: quale delle due si usa, partita per partita */
     if(f.mega&&megaTwo(f)){var ids=f.lead.concat(f.back).filter(isMegaId),of=function(id){var x=f.mega.filter(function(q){return q[0]===id})[0];return x?x[1]:0},us=ids.filter(of).sort(function(a,b){return of(b)-of(a)}),mt=el('p','four-x');
       mt.append(ficon('mega'),el('span','',!us.length?'Nessuno dei due con Megapietra megaevolve':us.length<2&&of(us[0])===f.g?'Megaevolve sempre '+nameOf(baseId(us[0])):'Megaevolve '+andList(us.map(function(id){return nameOf(baseId(id))+' nel '+pctOf(of(id),f.g)+'%'}))+' di queste partite'));box.appendChild(mt)}
+    else if(!f.mega&&megaTwo(f)){var mo=el('p','four-x');mo.append(ficon('mega'),el('span','','Premi «Risimula» per vedere quale dei due megaevolve'));box.appendChild(mo)}
     return box;
   }
   /* «Dettagli»: chi ha giocato il team, gli altri con la stessa lista, durata e come è stato simulato (rec = record del matchup, se c'è) */
@@ -2146,15 +2148,15 @@ var READY=Promise.all([
     c.append(drawPlan(t));
     /* due flowchart al posto del log: una partita vinta, turno per turno, e la media delle partite perse */
     var fb=el('div','flow-btns'),pane=el('div','flow-pane');pane.hidden=true;
-    [['win','Flowchart vittoria',winRecap(t.win)],
-     ['lose','Flowchart sconfitta',lossRecap(t)]].forEach(function(b){
+    [['win','Flowchart vittoria',flowRecap(t,0)],
+     ['lose','Flowchart sconfitta',flowRecap(t,1)]].forEach(function(b){
       var x=el('button','btn fbtn');x.type='button';x.setAttribute('aria-pressed','false');x.append(el('span','',b[1]),el('small','',b[2]));
-      x.disabled=b[0]==='win'?!t.win:!t.lose&&!t.lossFlow;
+      x.disabled=t.flows?!t.flows[b[0]].length:b[0]==='win'?!t.win:!t.lose&&!t.lossFlow;
       x.onclick=function(){
         var on=x.getAttribute('aria-pressed')==='true';
         [].forEach.call(fb.children,function(y){y.setAttribute('aria-pressed','false')});
         pane.textContent='';pane.hidden=on;
-        if(!on){x.setAttribute('aria-pressed','true');pane.appendChild(b[0]==='win'?drawWinFlow(t.win,t.plan&&t.plan[0]):t.lose?drawLoseFlow(t.lose,t.plan&&t.plan[1]):drawLossFlow(t.lossFlow,t.loss))}
+        if(!on){x.setAttribute('aria-pressed','true');pane.appendChild(t.flows?drawFlows(t,b[0]==='win'?0:1):b[0]==='win'?drawWinFlow(t.win,t.plan&&t.plan[0]):t.lose?drawLoseFlow(t.lose,t.plan&&t.plan[1]):drawLossFlow(t.lossFlow,t.loss))}
       };
       fb.appendChild(x);
     });
@@ -2162,7 +2164,8 @@ var READY=Promise.all([
     return c;
   }
   /* --- flowchart del matchup (fase 5) ---
-     vittoria: una partita vinta (worker.js sceglie il lead che vince più spesso e la durata più tipica; dati di VGCSim.flow in runner.js);
+     per ogni lato il piano principale, coi lead scritti nella scheda, e fino ad altri due (t.flows, showGames in worker.js; dati di VGCSim.flow in runner.js);
+     matchup salvati prima: una partita vinta;
      sconfitte: per ogni turno, le mosse più usate, chi va KO e i Pokémon rimasti, contando le sconfitte ancora in corso (sumLoss in worker.js) */
   function dn(name){var id=toId(name);return D&&D.species[id]?nameOf(id):name}
   /* riga: sprite dei Pokémon, nome (in grassetto) e sotto la mossa, a destra la percentuale */
@@ -2260,7 +2263,38 @@ var READY=Promise.all([
       ch.appendChild(fstep(n));
     });
   }
-  /* sconfitta: la partita persa in cui il piano dell'avversario riesce meglio (pickLoss in worker.js); Q = il suo piano */
+  /* i piani di un lato (W: 0 = vinco io, 1 = vince lui): il principale, coi lead scritti sopra, e fino ad altri due con un altro lead di chi vince */
+  function flead(g,s){return g.flow.lead.st[s].map(function(x){return dn(x[0])}).join(' + ')}
+  function drawFlows(t,W){
+    var L=t.flows[W?'lose':'win'],box=el('div','flows'),body=el('div'),show=function(k){body.textContent='';body.appendChild(drawGame(L[k],L[k].plan||t.plan,W))};
+    if(L.length>1){var seg=el('div','seg');seg.setAttribute('role','group');seg.setAttribute('aria-label','Piani da vedere');
+      L.forEach(function(g,k){var b=el('button','',k?'Altro piano: '+flead(g,W):'Piano principale');b.type='button';b.setAttribute('aria-pressed',k?'false':'true');
+        b.onclick=function(){[].forEach.call(seg.children,function(y){y.setAttribute('aria-pressed',y===b?'true':'false')});show(k)};seg.appendChild(b)});box.appendChild(seg)}
+    box.appendChild(body);show(0);return box;
+  }
+  function drawGame(g,plan,W){
+    var f=g.flow,box=el('div','flow'),ch=el('div','fchart '+(W?'flose':'fwin')),T=f.turns,Q=plan&&plan[W],V=W?'persa':'vinta',turn=W?loseTurn(T):winTurn(T),nt=g.n===1?' partita ':' partite ';
+    var tx=g.main?(g.lead[0]&&g.lead[1]?'Piano principale, coi lead scritti sopra: '+(g.game?'partita '+g.game+', '+V+'.':'una partita in più, '+V+', che non conta nelle percentuali.')
+        :'Nessuna partita '+V+' coi due lead scritti sopra: questa (partita '+g.game+') è la più vicina.')
+      :'Altro piano, partita '+g.game+' '+V+': '+(W?'il suo':'il tuo')+' lead è '+flead(g,W)+', '+(W?'ti batte così in ':'vinci così in ')+g.n+nt+'su '+g.of+' '+(W?'perse':'vinte')+'.';
+    box.append(el('p','fintro',tx),fhelp('Tra le partite con questi lead è quella in cui il piano di chi vince riesce meglio: i Pokémon chiave dell’altro cadono presto e chi deve chiudere resta in piedi. Pokémon chiave: chi doveva chiudere per l’altro e le sue risposte. Bordo verde: turno in cui va KO un suo Pokémon, rosso: uno tuo.'));
+    if(Q){
+      var pn=fnode('flead',(W?'Il suo piano':'Il tuo piano')+': vincere con '+pnm(Q.a,Q.a.p)+(planCond(Q.a)?', '+planCond(Q.a):'')),ul=el('ul','fkeys');
+      g.key.forEach(function(k){var li=el('li'),d=el('span'),kf=formAt(f,1-W,k.id,k.turn);d.append(el('b','',nameOf(kf)),document.createTextNode(' cade al turno '+k.turn+(k.by?': '+k.mv+' di '+dn(k.by):'')));li.append(sprById(kf,''),d);ul.appendChild(li)});
+      if(g.key.length){pn.appendChild(el('span','fs',W?'Toglie i tuoi Pokémon chiave:':'Togli i suoi Pokémon chiave:'));pn.appendChild(ul)}
+      var fin=g.fin?nameOf(formAt(f,W,g.fin.id,g.fin.turn||99)):'';
+      pn.appendChild(el('span','fs',!g.fin?pnm(Q.a,Q.a.p)+' non entra in campo in questa partita.':g.fin.turn?fin+' cade al turno '+g.fin.turn+(W?', ma vince lo stesso.':', ma vinci lo stesso.'):fin+' resta in piedi fino alla fine.'));
+      ch.appendChild(fstep(pn));
+    }
+    fgame(ch,f,function(t,k){
+      var out=g.key.filter(function(x){return x.turn===t.n}).map(function(x){return 'Cade '+nameOf(formAt(f,1-W,x.id,t.n))+(x.close?', che doveva chiudere':(W?', la tua risposta a ':', la sua risposta a ')+nameOf(formAt(f,W,Q.a.p,t.n)))});
+      if(k===turn)out.push(W?'Svolta: da qui sei sotto':'Svolta: da qui sei in vantaggio');return out});
+    ch.appendChild(fstep(fend(!W,'Al turno '+g.turns+(T.length?', con '+T[T.length-1].left[W]+(W?' suoi':'')+' Pokémon ancora in piedi':''))));
+    box.appendChild(ch);
+    if(g.lines)box.appendChild(flog('Log completo della partita',g.lines));
+    return box;
+  }
+  /* matchup salvati il 24/12/2026, prima dei piani da scegliere: una sola partita persa */
   function loseTurn(T){var turn=-1;for(var k=T.length-1;k>=0;k--){if(T[k].left[1]>T[k].left[0])turn=k;else break}return turn}
   function drawLoseFlow(l,Q){
     var f=l.flow,box=el('div','flow'),ch=el('div','fchart flose'),T=f.turns,fin=l.fin?nameOf(formAt(f,1,l.fin.id,l.fin.turn||99)):'',turn=loseTurn(T);
@@ -2810,6 +2844,12 @@ var READY=Promise.all([
   function muOf(tid){return MU.items.filter(function(x){return x.tid===tid}).sort(function(a,b){return b.at-a.at})}
   function fmtWhen(at){var d=new Date(at);return d.toLocaleDateString('it-IT')+' alle '+d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})}
   /* le due flowchart in una riga ciascuna */
+  /* riga sotto il pulsante di una flowchart */
+  function flowRecap(t,W){
+    if(!t.flows)return W?lossRecap(t):winRecap(t.win);
+    var g=t.flows[W?'lose':'win'][0];if(!g)return W?'Nessuna partita persa':'Nessuna partita vinta';
+    var o=t.flows[W?'lose':'win'].length-1;return 'Lead '+flead(g,W)+(o?' · '+(o>1?'altri '+o+' piani':'un altro piano'):'');
+  }
   function winRecap(w){if(!w)return 'Nessuna partita vinta';var T=w.flow.turns,k=winTurn(T);return 'Lead '+w.lead.split(' + ').map(dn).join(' + ')+', '+w.turns+' turni'+(k>-1?', svolta al turno '+T[k].n:'')}
   function lossRecap(t){
     var l=t.lose,L=t.lossFlow;
@@ -2881,7 +2921,7 @@ var READY=Promise.all([
       G.forEach(function(x){done[x.id]=1});
       if(G.length>1){box.appendChild(groupItem(G));return}
       var old=muOld(rec);
-      box.appendChild(muItem(rec,{old:old,redo:(old||!rec.item.four||!rec.item.plan||!rec.item.plan[0]||!rec.item.plan[0].a.fin||!rec.item.lose&&rec.item.losses||rec.item.four.some(function(q){return q&&!q.mega&&megaTwo(q)}))&&savedTeam(rec.tid)&&rec.tid===teams[active].id,foot:function(){return muFoot([rec],detBox(rec.item,rec),'Elimina questo matchup')}}));
+      box.appendChild(muItem(rec,{old:old,redo:(old||!rec.item.four||!rec.item.plan||!rec.item.plan[0]||!rec.item.plan[0].a.fin||!rec.item.flows||rec.item.four.some(function(q){return q&&!q.mega&&megaTwo(q)}))&&savedTeam(rec.tid)&&rec.tid===teams[active].id,foot:function(){return muFoot([rec],detBox(rec.item,rec),'Elimina questo matchup')}}));
     });
   }
   /* «Salva matchup» / «Salva gruppo» sotto i risultati dei «Matchup specifici»: un record per avversario, legati da g = {id, k} */
