@@ -13,10 +13,11 @@
  *                                oppBrought:{species:n}, myBrought:{species:{g,w}}, myPicks:[{lead:[sp,sp],back:[sp,sp],g,w,mega:{Mega species: games it evolved in}}] (most played first), oppPicks (the same for the opponent; w = games I won), pick, oppPick (as asked or null), fallbacks, errors, flows:{win:[game x1-3], lose:[game x1-3]} (showGames, below),
  *                                strat, keys (sumGames, below; saved, not shown), plan:[mine, the opponent's] (plansOf, below)|null } }
  *      { type:'error', key, error }
+ * in : { type:'adv', key, job } -> out: { type:'adv', key, r }: a piece of "Ottimizza" (VGCAdvisor.handle in advisor.js)
  * Same seed, same result: game i uses seed+i, like VGCSim.run.
  */
 /* global importScripts, VGCSim */
-importScripts('showdown-sim.js', 'ai.js', 'runner.js');
+importScripts('showdown-sim.js', 'ai.js', 'runner.js', 'advisor.js');
 
 function play(job) {
   const setsA = VGCSim.toSets(job.mine), setsB = VGCSim.toSets(job.opp);
@@ -169,6 +170,19 @@ function showGames(games, picks, plan, plansFor, show, more) {
   });
   return out;
 }
+/* 'show' of "Ottimizza" (advisor.js): the same flowcharts from the games of the check. The usual four of my team is the one its card explains:
+ * the most played with the newcomer (neu) when it is brought at least now and then */
+function showAdv(j) { try { return showAdvOf(j); } catch (err) { return null; } } // no flowchart is worth losing the whole search
+function showAdvOf(j) {
+  const sets = [VGCSim.toSets(j.mine), VGCSim.toSets(j.opp)], picks = j.tops.map(T => Object.keys(T).map(k => T[k]).sort((a, b) => b.g - a.g || b.w - a.w));
+  const k = picks[0].findIndex(p => p.idx.includes(j.neu)); if (k > 0) picks[0].unshift(picks[0].splice(k, 1)[0]);
+  const fixed = [null, j.oppPick || null], games = j.games.sort((a, b) => a.i - b.i).map(g => gameOf(g, g.i, 0));
+  const want = picks.map((l, s) => { if (s && j.oppPick) return 'team ' + j.oppPick.map(q => q + 1).join(', '); const p = l[0], mg = evolved(p); return { lead: p.idx.slice(0, 2), must: p.idx.slice(2), mega: mg ? p.idx.find(q => sets[s][q].species === mg) : null }; });
+  const f = showGames(games, picks, plansOf(sets[0], sets[1], [picks[0][0], picks[1][0]], fixed), tops => plansOf(sets[0], sets[1], tops, fixed), i => games.find(g => g.i === i),
+    n => VGCSim.playOne(sets[0], sets[1], j.seed + EXTRA + n, ['A', 'B'], 'flow', {}, want));
+  [f.win, f.lose].forEach(l => l.forEach(g => { g.lines = null; }));
+  return f;
+}
 const isMon = (a, sp) => { if (a === sp) return true; if (!/-Mega/.test(a)) return false; const b = a.replace(/-Mega.*$/, ''); return b === sp || sp.startsWith(b + '-') || b.startsWith(sp + '-'); };
 function pickGame(list, W, plan) {
   const A = plan && plan[1 - W] && plan[1 - W].a, B = plan && plan[W] && plan[W].a, mine = plan && plan[1 - W] ? Object.keys(plan[1 - W].jobs) : [];
@@ -312,6 +326,10 @@ function sumGames(G) {
 
 onmessage = function (e) {
   const job = e.data;
+  if (job && job.type === 'adv') {
+    try { postMessage({ type: 'adv', key: job.key, r: job.job.op === 'show' ? showAdv(job.job) : VGCAdvisor.handle(job.job) }); } catch (err) { postMessage({ type: 'error', key: job.key, error: String(err && err.message || err) }); }
+    return;
+  }
   if (!job || job.type !== 'job') return;
   try { postMessage({ type: 'result', key: job.key, r: play(job) }); }
   catch (err) { postMessage({ type: 'error', key: job.key, error: String(err && err.message || err) }); }

@@ -632,6 +632,53 @@ non-chiudere-la-mia-tr                   100%     100%
 media                                     62%      74%   (17 posizioni, 20 prove ciascuna)
 ```
 
+
+## «Ottimizza»: quale cambio di Pokémon aiuta (24/12/2026)
+Linguetta «Ottimizzazione»: da 1 a 5 team scelti tra i matchup salvati e gli ultimi risultati di «Top 20» e «Tutti i team del meta» (`localStorage` `vgc-meta-sim`: solo chiave del team, % e partite, gli ultimi 5 team), un cambio (team da 6) o un'aggiunta (4-5 Pokémon). Codice in `advisor.js` (globale `VGCAdvisor`),
+che non cambia `ai.js` né `runner.js`: le letture (`handle`) girano nel worker col messaggio `{type:'adv', key, job}`, il percorso (`search`) nella pagina o in Node.
+
+| Fase | Cosa fa | Partite |
+|---|---|---|
+| 1 | `gamePlans` dei due lati contro ogni avversario: i problemi del team | - |
+| 2 | dove si perde, e se il Pokémon del piano cade presto | 200 Fast-Sim |
+| 3 | 16 cambi dai set dei top team, mostrati subito come **stime** | - |
+| 4 | selezione: 16 × 40, 8 × 60, 4 × 120 | 1.600 Fast-Sim |
+| 5 | team attuale e 2 finalisti di specie diverse, seed mai usati prima | 3 × 250 (400, 800) Deep-Sim |
+
+- **Problemi**: `closer` (il loro Pokémon del piano che nessuno dei miei, o uno solo, batte da solo), `open` (un avversario che il mio piano non toglie), `cond`
+  (Tailwind, Trick Room o meteo che non so fermare), `fall` (dalle partite). `weak` (piano più debole) si legge ma non conta.
+- **Tipi di cambio** (`way`), con i posti dati a turno: `beat` batte il problema, `cond` toglie la condizione, `guard` protegge chi cade, `mate` sinergia nei top team, `solid` regge gli scontri diretti.
+- **Un problema è «tolto» solo per merito del nuovo Pokémon**: lo batte da solo o ferma quella condizione (`ans`, `stop`). Se il piano avversario passa semplicemente a un altro
+  Pokémon non conta; allo stesso modo è «creato» solo se le risposte a quel Pokémon diminuiscono.
+- **Il punteggio serve a scegliere cosa provare, non a prevedere il risultato**: la classifica la fanno solo le partite.
+- **Verdetto** (nel codice `ok` / `maybe`; a schermo «Promettente» / «Segnale debole», vedi la prova del guasto) sulla differenza col team attuale: «confermato» se il limite basso dell'intervallo (z = 2,24, due finalisti) è sopra zero; «promettente» da +3 punti e 1,3 errori
+  standard; altrimenti il cambio non si mostra. Team da riempire: il confronto è con la «scelta ovvia» (il compagno più comune nei top team).
+- **Un matchup resta sullo stesso worker** (`queue`): l'IA prepara ogni coppia una volta per worker, circa un secondo.
+- **Si portano 4 Pokémon su 6** (`bars`, `worth`): in un matchup dove il nuovo Pokémon va male vale quanto il quarto dei compagni, non meno, perché resta in panchina. Così chi risolve
+  2 matchup su 3 non viene scartato per il terzo.
+- **Scheda di ogni cambio**: `duels` (uno contro uno con ogni avversario: mossa migliore e danno medio dei due lati, chi è più veloce) e `role` (per ogni matchup: quante volte è portato,
+  i 4 usati, `VGCAI.matchPlan` di quei 4). Prima delle partite `role` guarda 8 scelte dei 4 dell'IA; dopo, i 4 portati davvero nelle partite di verifica. Sotto il 20% la pagina scrive
+  «Non portarlo». Tra le prime 3 stime non entra chi non sarebbe portato in nessun matchup.
+- **Consigli iniziali**: le prime stime (`first`) restano nel risultato finale anche se le partite non le scelgono, con `sel` (partite Fast-Sim giocate in selezione e % di vittorie).
+- **Flowchart dei cambi promossi**: con `env.flows` la verifica Deep-Sim tiene le partite turno per turno e il lavoro `show` (`showAdv` in `worker.js`) ne sceglie i piani con
+  `showGames`, come per un matchup; le partite in più per il piano principale non contano nelle percentuali. Si fanno solo dove il nuovo Pokémon è portato almeno nel 20%.
+- **Ferma**: finita la verifica il risultato arriva alla pagina con `env.checked`, prima delle flowchart: fermando dopo si perdono solo quelle.
+- **Limiti**: contano i set dei top team così come sono (niente mosse, strumenti o spread nuovi); le letture ignorano le mosse che costano il turno dopo (Hyper Beam);
+  l'IA può usare i supporti peggio di un giocatore; il risultato vale solo per i team scelti.
+
+**Prove** (`tools/sim/bench/`): `node --test tools/sim/bench/advisor.test.cjs` (regole, con partite finte); `advisor.cjs` per un team vero, `--full` con le partite,
+`--null N` e `--bad N` per le due prove del metodo.
+- **Falsi miglioramenti** (`--null`, un team contro sé stesso, 2.400 partite Fast-Sim e 4.000 ricerche estratte): «confermato» per caso nel 2,7% con 250 partite, 2,6% con 400,
+  1,9% con 800; «promettente» per caso circa 14%. Margini ±8,9, ±7,1 e ±5,0 punti.
+- **Guasto** (`--bad`): un Pokémon non Mega di un top team sostituito con uno legale ma inadatto (Watchog, Ariados…), contro 5 avversari. Richiesti 7 su 10, **non superata**
+  (24/12/2026, top team 21-30, 250 partite Deep-Sim): in 1 caso su 10 il cambio oltre il margine toglie il Pokémon guasto, in 4 almeno con un segnale debole. In 6 su 10 c'è un cambio
+  oltre il margine, ma 5 volte toglie un altro Pokémon. Motivo probabile: si portano 4 Pokémon su 6 e l'IA lascia a casa quello guasto (portato in media nel 16% delle partite Deep-Sim, 40 per team);
+  rimettere l'originale rende in media +4 punti (Fast-Sim, 600 partite per versione; per singolo team il margine è circa ±6), oltre +9 solo in 4 team su 10. Per questo la pagina non scrive «Confermato».
+- **Replica** (24/12/2026): i 6 cambi oltre il margine della prova del guasto, rigiocati su seed nuovi (250 partite Deep-Sim per versione), restano tutti positivi e 4 su 6 di nuovo oltre
+  il margine; il guadagno medio passa da +17,0 a +13,9 punti. I guadagni
+  mostrati tendono quindi a essere gonfiati. L'unico cambio che toglieva il Pokémon guasto (Persian → Archaludon) scende da +10,8 a +4,8, dentro il margine. Sono team con un Pokémon
+  guasto: su un team sano la conferma non è misurata.
+
 ## Copertura delle meccaniche (18/12/2026)
 Due livelli. Il **motore** di Showdown applica tutte le regole di Champions: abilità, strumenti, Mega (una per partita),
 stati, meteo, campi, schermi, Tailwind, Trick Room, priorità. Su questo non c'è niente da modellare. L'**IA** invece decide

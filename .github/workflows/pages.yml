@@ -87,7 +87,7 @@ jobs:
           Copy-Item pkm, icons _site\ -Recurse
           # simulatore dei matchup (Web Worker): solo i file che la pagina carica
           New-Item -ItemType Directory -Force _site\tools\sim | Out-Null
-          Copy-Item tools\sim\worker.js, tools\sim\showdown-sim.js, tools\sim\ai.js, tools\sim\runner.js, tools\sim\LICENSE-showdown.txt _site\tools\sim\
+          Copy-Item tools\sim\worker.js, tools\sim\showdown-sim.js, tools\sim\ai.js, tools\sim\runner.js, tools\sim\advisor.js, tools\sim\LICENSE-showdown.txt _site\tools\sim\
           New-Item -ItemType File _site\.nojekyll | Out-Null
           "Sito: $((Get-ChildItem _site -Recurse -File).Count) file"
 

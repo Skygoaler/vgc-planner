@@ -26,24 +26,28 @@ function spreadFor(d, mv, moves) {
   return d.sp[4 - use] > 8 && d.sp[use] <= 8 ? null : d;
 }
 exports.spreadFor = spreadFor;
+const J = f => JSON.parse(fs.readFileSync(ROOT + '/data/' + f, 'utf8'));
+let DATA = null;
+const data = exports.data = () => DATA || (DATA = { meta: J('meta.json'), champ: J('champions.json'), SETS: J('sets.json').species });
+/* one set of a top team as Showdown text ('' when the species is unknown) */
+const setText = exports.setText = o => {
+  const { champ, SETS } = data(), s = champ.species[o.id]; if (!s) return '';
+  const b = s[8] ? champ.species[s[8]] || s : s, d = spreadFor(SETS[s[8] || o.id], o.mv, champ.moves);
+  let sp, nat;
+  if (d && d.sp && d.sp.length === 6) { sp = d.sp.map(v => +v || 0); nat = d.nat; }
+  else { const phys = b[2][1] >= b[2][3]; sp = phys ? [2, 32, 0, 0, 0, 32] : [2, 0, 0, 32, 0, 32]; nat = phys ? 'Jolly' : 'Timid'; }
+  const ab = o.ab && b[3].includes(o.ab) ? o.ab : b[3][0];
+  return [b[0] + (o.item ? ' @ ' + o.item : ''), 'Ability: ' + ab, 'Level: 50', 'EVs: ' + sp.map((v, i) => v ? v + ' ' + STL[i] : '').filter(Boolean).join(' / '), (o.nat || nat || 'Serious') + ' Nature']
+    .concat((o.mv || []).filter(id => champ.moves[id]).map(id => '- ' + champ.moves[id][0])).join('\n');
+};
 exports.topTeams = () => {
-  const J = f => JSON.parse(fs.readFileSync(ROOT + '/data/' + f, 'utf8'));
-  const meta = J('meta.json'), champ = J('champions.json'), SETS = J('sets.json').species;
+  const { meta } = data();
   const seen = new Set(), out = [];
   for (const t of meta.teams) {
     const key = t.sets.map(o => o.id).sort().join('|');
     if (seen.has(key)) continue;
     seen.add(key);
-    const text = t.sets.map(o => {
-      const s = champ.species[o.id]; if (!s) return '';
-      const b = s[8] ? champ.species[s[8]] || s : s, d = spreadFor(SETS[s[8] || o.id], o.mv, champ.moves);
-      let sp, nat;
-      if (d && d.sp && d.sp.length === 6) { sp = d.sp.map(v => +v || 0); nat = d.nat; }
-      else { const phys = b[2][1] >= b[2][3]; sp = phys ? [2, 32, 0, 0, 0, 32] : [2, 0, 0, 32, 0, 32]; nat = phys ? 'Jolly' : 'Timid'; }
-      const ab = o.ab && b[3].includes(o.ab) ? o.ab : b[3][0];
-      return [b[0] + (o.item ? ' @ ' + o.item : ''), 'Ability: ' + ab, 'Level: 50', 'EVs: ' + sp.map((v, i) => v ? v + ' ' + STL[i] : '').filter(Boolean).join(' / '), (o.nat || nat || 'Serious') + ' Nature']
-        .concat((o.mv || []).filter(id => champ.moves[id]).map(id => '- ' + champ.moves[id][0])).join('\n');
-    }).filter(Boolean).join('\n\n');
+    const text = t.sets.map(setText).filter(Boolean).join('\n\n');
     out.push({ who: t.who, text });
   }
   return out;
