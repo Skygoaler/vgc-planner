@@ -110,10 +110,22 @@ $ALIAS = @{ 'mausholdfour' = 'maushold'; 'palafinhero' = 'palafin'; 'basculegion
 # item names written differently in some pastes
 $ITEM_ALIAS = @{ 'raichuitey' = 'Raichunite Y'; 'grassseed' = 'Grassy Seed'; 'golisopodite' = 'Golisopite' }
 
+# "Name (Form)" of Victory Road since 19/12/2026 -> Showdown name: "Ninetales (Alolan Form)" -> "Ninetales-Alola",
+# "Floette (Eternal Flower)" -> "Floette-Eternal", "Indeedee (Female)" -> "Indeedee-F", "Rotom (Heat Rotom)" -> "Rotom-Heat"
+$REGION = @{ 'alolan' = 'Alola'; 'galarian' = 'Galar'; 'hisuian' = 'Hisui'; 'paldean' = 'Paldea'; 'female' = 'F'; 'male' = '' }
+function Get-FormName($species) {
+  $m = [regex]::Match([string]$species, '^(.+?) \((.+)\)$')
+  if (-not $m.Success) { return $species }
+  $base = $m.Groups[1].Value
+  $words = @(($m.Groups[2].Value -replace '[()]', ' ') -split '[\s-]+' | Where-Object { $_ -and $_ -notmatch '^(Forme?|Flower|Breed|Plumage|Size)$' -and $_ -ne $base })
+  $words = @($words | ForEach-Object { if ($REGION.ContainsKey($_.ToLower())) { $REGION[$_.ToLower()] } else { $_ } } | Where-Object { $_ })
+  return (@($base) + $words) -join '-'
+}
+
 # one set from the names of a source -> {id, item, ab, nat, mv}; a Mega Stone turns the species into its Mega,
 # as in the Pikalytics teams (the ability stays the one of the base form, as in the editor)
 function Make-Set($species, $item, $ability, $nature, $moves) {
-  $id = ToId $species
+  $id = ToId (Get-FormName $species)
   if ($ALIAS.ContainsKey($id)) { $id = $ALIAS[$id] }
   if (-not $C.species.$id) { Add-Warn "species not in champions.json: $species"; return $null }
   $itemName = [string]$item
@@ -240,12 +252,13 @@ if (-not $MergeOnly) {
         foreach ($mon in $p[1]) {
           if (-not ($mon -is [array]) -or $mon.Count -lt 5 -or $mon[0] -lt 0) { continue }
           $sp = $STR[$MJ.sn.("$($mon[0])")]
-          $set = Make-Set $sp $(if ($mon[1] -ge 0) { $STR[$mon[1]] } else { '' }) $STR[$mon[2]] $STR[$mon[3]] @(@($mon[4]) | ForEach-Object { $STR[$_] })
+          $set = Make-Set $sp $(if ($mon[1] -ge 0) { $STR[$mon[1]] } else { '' }) $(if ($mon[2] -ge 0) { $STR[$mon[2]] } else { '' }) $(if ($mon[3] -ge 0) { $STR[$mon[3]] } else { '' }) @(@($mon[4]) | ForEach-Object { $STR[$_] })
           if ($set) { $sets += $set }
         }
         if ($sets.Count -lt 6 -or @($sets | Where-Object { $_.mv.Count -eq 0 }).Count) { continue }   # team without a full list
         $all = $p[0][0]; $swiss = $p[0][1]
-        $link = [string]$p[6]; if ($link -and $link -notmatch '^https?://') { $link = "https://$link" }
+        $link = [string]$p[6]; if ($link -match '^[A-Za-z0-9]{8}$') { $link = "www.vrpastes.com/$link" }   # only the id of the paste
+        if ($link -and $link -notmatch '^https?://') { $link = "https://$link" }
         $byRank[[int]$p[2]] = $teams.Count
         $teams += [ordered]@{
           who = Html $STR[$p[3]]; rec = (Rec $all[0] $all[1]); ev = $name; rank = [int]$p[2]; date = $date
@@ -281,6 +294,7 @@ if (-not $MergeOnly) {
     $slugs = @([regex]::Matches($list, 'href="/matches/([a-z0-9-]+)"') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
     $wcDir = Join-Path $cache 'wc'
     New-Item -ItemType Directory -Force $wcDir | Out-Null
+    # only the weeks the page lists now: the meta shifts, older matches stay out even if cached (the user's choice, 24/12/2026)
     $wcSets = @()   # one per player per set
     $wcName = 'World Cup of VGC'
     foreach ($slug in $slugs) {
