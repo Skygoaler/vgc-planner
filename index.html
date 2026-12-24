@@ -549,6 +549,7 @@ header.mt-head p{margin-inline:auto}
 .four-p{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;align-content:start}
 .four-l{grid-column:1/-1;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink2);border-bottom:1px solid var(--line)}
 .four-m{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12.5px;font-weight:600;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+.four-i{position:relative;display:flex;flex:none}.four-i .fic{position:absolute;right:-5px;bottom:-4px;width:17px;height:17px}.four-x{margin:0;display:flex;align-items:center;gap:6px;font-size:12.5px;line-height:1.3;color:var(--ink2)}.four-x .fic,.fmega .fic{width:15px;height:15px;flex:none}
 .four-m .sp{width:44px;height:44px;background:var(--slot);border-radius:8px}
 /* scheda aperta dentro una riga: nome, sprite e risultato sono già nella riga */
 .mu[open]>summary .inf b{white-space:normal}
@@ -1971,7 +1972,8 @@ var READY=Promise.all([
   /* i 4 che un lato porta più spesso (o quelli fissati), con gli id dei suoi Pokémon (la Mega se nel team è una Mega); null se il worker non li dà */
   function fourOf(P,ids,fix,n){
     if(!P||!P.length)return null;var p=P[0],id=function(sp){var b=toId(sp);return ids.filter(function(x){return x===b||D.species[x]&&D.species[x][8]===b})[0]||b};
-    return {lead:p.lead.map(id),back:p.back.map(id),g:p.g,w:p.w,n:n,fix:!!fix};
+    var mg=p.mega||{};
+    return {lead:p.lead.map(id),back:p.back.map(id),g:p.g,w:p.w,n:n,fix:!!fix,mega:Object.keys(mg).map(function(k){return [toId(k),mg[k]]}).sort(function(a,b){return b[1]-a[1]})};
   }
   /* piano del worker (VGCAI.matchPlan): le specie diventano gli id dei due team, come in fourOf */
   function namer(ids){return function(sp){if(!sp)return null;var b=toId(sp);return ids.filter(function(x){return x===b||D.species[x]&&D.species[x][8]===b})[0]||b}}
@@ -2006,8 +2008,9 @@ var READY=Promise.all([
   /* nome nel piano: una Mega del team che nel piano non megaevolve resta in forma base */
   function pnm(x,id){return isMegaId(id)&&x.mega!==id&&D.species[id]?nameOf(D.species[id][8]):nameOf(id)}
   /* nome di un avversario del piano: se quella specie è anche tra i 4 di chi fa il piano, si dice di chi è (s: 0 = piano mio, 1 = suo) */
-  function pfoe(P,id,s){var b=function(x){return isMegaId(x)&&D.species[x]?D.species[x][8]:x};
-    return (Object.keys(P.jobs).some(function(k){return b(k)===b(id)})?(s?'il tuo ':'il suo '):'')+nameOf(id)}
+  /* q = i 4 di quel lato: se vi megaevolve un altro, questo resta in forma base */
+  function pfoe(P,id,s,q){var b=function(x){return isMegaId(x)&&D.species[x]?D.species[x][8]:x};
+    return (Object.keys(P.jobs).some(function(k){return b(k)===b(id)})?(s?'il tuo ':'il suo '):'')+nameOf(q&&q.mega&&q.mega[0]&&q.mega[0][0]!==id&&q.lead.concat(q.back).indexOf(id)>-1?baseId(id):id)}
   function andList(l){return l.length<2?l.join(''):l.slice(0,-1).join(', ')+' e '+l[l.length-1]}
   function planCond(x){
     var c=[],of=function(id){return id===x.p?'':' di '+pnm(x,id)};
@@ -2025,15 +2028,15 @@ var READY=Promise.all([
     f.lead.concat(f.back).forEach(function(id){
       if(id===x.p)return;var j=P.jobs[id]||{moves:[],alone:[]},n=pnm(x,id),a=[];
       if(x.obs.some(function(o){return o.cover.indexOf(id)>-1})&&said.indexOf(n+' attira i colpi')<0)a.push('copre '+pnm(x,x.p));
-      if(!s&&j.alone.length)a.push('è l’unico a battere '+pfoe(P,j.alone[0],s)+' da solo: tienilo vivo');
+      if(!s&&j.alone.length)a.push('è l’unico a battere '+pfoe(P,j.alone[0],s,t.four[1-s])+' da solo: tienilo vivo');
       if(!a.length&&j.moves.length&&said.indexOf(n)<0)a.push('aiuta con '+andList(j.moves.slice(0,2)));
       if(a.length)out.push(n+' '+a.join(', '));
     });
     return out.length?out.join('; ')+'.':'';
   }
   function cap1(s){return s.charAt(0).toUpperCase()+s.slice(1)}
-  function planObs(P,o){
-    var x=P.a,li=el('li'),tx=el('div'),k=pnm.bind(null,x);li.appendChild(sprById(o.foe,''));tx.appendChild(el('b','',cap1(pfoe(P,o.foe,0))+': '));
+  function planObs(P,o,q){
+    var x=P.a,li=el('li'),tx=el('div'),k=pnm.bind(null,x);li.appendChild(sprById(o.foe,''));tx.appendChild(el('b','',cap1(pfoe(P,o.foe,0,q))+': '));
     var s=o.by.length?'lo toglie '+o.by.map(k).join(' o '):o.both?'lo tolgono insieme '+andList(o.both.map(k)):'';
     if(!s)tx.appendChild(el('span','no','nessuno dei 4 lo toglie'));
     if(o.cover.length)s+=(s?'; ':', ')+k(o.cover[0])+' può coprire '+k(x.p);
@@ -2042,7 +2045,7 @@ var READY=Promise.all([
   }
   /* game plan in breve: [titolo, testo] di ogni passo. s: 0 = il mio, 1 = il suo (con in fondo come fermarlo) */
   function planSteps(t,s){
-    var P=t.plan[s],x=P.a,f=x.fin,four=t.four[s],om=t.four[1-s],his=om.lead.concat(om.back),N=pnm.bind(null,x),F=function(id){return pfoe(P,id,s)},out=[],W=PWX[x.weather]||x.weather;
+    var P=t.plan[s],x=P.a,f=x.fin,four=t.four[s],om=t.four[1-s],his=om.lead.concat(om.back),N=pnm.bind(null,x),F=function(id){return pfoe(P,id,s,om)},out=[],W=PWX[x.weather]||x.weather;
     var br=function(l){return l.slice().sort(function(a,b){return (his.indexOf(b)>-1)-(his.indexOf(a)>-1)})};
     /* cosa mette in campo: meteo, Aurora Veil, velocità */
     var puts=function(id){var a=[];if(x.weather&&x.wx===id)a.push('porta '+W);if(x.veil===id)a.push('mette Aurora Veil');if(x.speed&&x.setter===id)a.push('mette '+PSPD[x.speed]);return a};
@@ -2101,16 +2104,22 @@ var READY=Promise.all([
     if(!ok){box.appendChild(el('p','calc-note',F[0]?'Piano partita non salvato con questo matchup: premi «Risimula» per vederlo.':'Piano partita e Pokémon portati non salvati con questo matchup: premi «Risimula» per vederli.'));return box}
     var P=t.plan[0],ft=el('div','plan-foot'),obs=obsBy(t,P.a,1).filter(function(o){return told.indexOf(o.foe)<0});
     ft.appendChild(el('p','calc-note',F[0].fix?'Stima dai danni e dalle velocità, per i 4 scelti da te: con i 4 fissati l’IA non parte da questo piano.':'Stima dai danni e dalle velocità: in partita l’IA può cambiare piano.'));
-    if(obs.length){var mo=el('details','info more'),u2=el('ul');mo.appendChild(el('summary','',obs.length>1?'Altri '+obs.length+' ostacoli':'Un altro ostacolo'));obs.forEach(function(o){u2.appendChild(planObs(P,o))});mo.appendChild(u2);ft.appendChild(mo)}
+    if(obs.length){var mo=el('details','info more'),u2=el('ul');mo.appendChild(el('summary','',obs.length>1?'Altri '+obs.length+' ostacoli':'Un altro ostacolo'));obs.forEach(function(o){u2.appendChild(planObs(P,o,F[1]))});mo.appendChild(u2);ft.appendChild(mo)}
     box.appendChild(ft);return box;
   }
+  /* chi ha una Megapietra tra i 4; se sono due, la scheda deve dire chi megaevolve davvero */
+  function megaTwo(f){return !!f&&f.lead.concat(f.back).filter(isMegaId).length>1}
   /* i 4 di un lato, lead e back separati, con quante volte sono stati portati */
   function drawFour(f,s){
     var box=el('div','four'),h=el('div','four-h'),g=el('div','four-g');
     h.append(el('b','',s?'Lui porta':'Tu porti'),document.createTextNode(f.fix?' i 4 scelti da te':f.g===f.n?' sempre questi 4':' nel '+pctOf(f.g,f.n)+'% delle partite (vinci il '+pctOf(f.w,f.g)+'%)'));
     [['Lead',f.lead],['Back',f.back]].forEach(function(y){var q=el('div','four-p');q.appendChild(el('span','four-l',y[0]));
-      y[1].forEach(function(id){var m=el('div','four-m');m.append(sprById(id,''),el('span','',nameOf(id)));q.appendChild(m)});g.appendChild(q)});
-    box.append(h,g);return box;
+      y[1].forEach(function(id){var m=el('div','four-m'),up=f.mega&&isMegaId(id)&&f.mega[0]&&f.mega[0][0]===id,v=f.mega&&!up?baseId(id):id,im=el('span','four-i');im.appendChild(sprById(v,''));if(up){var ic=ficon('mega');ic.title='Megaevolve';im.appendChild(ic)}m.append(im,el('span','',nameOf(v)));q.appendChild(m)});g.appendChild(q)});
+    box.append(h,g);
+    /* con due Megapietre: quale delle due si usa, partita per partita */
+    if(f.mega&&megaTwo(f)){var ids=f.lead.concat(f.back).filter(isMegaId),of=function(id){var x=f.mega.filter(function(q){return q[0]===id})[0];return x?x[1]:0},us=ids.filter(of).sort(function(a,b){return of(b)-of(a)}),mt=el('p','four-x');
+      mt.append(ficon('mega'),el('span','',!us.length?'Nessuno dei due con Megapietra megaevolve':us.length<2&&of(us[0])===f.g?'Megaevolve sempre '+nameOf(baseId(us[0])):'Megaevolve '+andList(us.map(function(id){return nameOf(baseId(id))+' nel '+pctOf(of(id),f.g)+'%'}))+' di queste partite'));box.appendChild(mt)}
+    return box;
   }
   /* «Dettagli»: chi ha giocato il team, gli altri con la stessa lista, durata e come è stato simulato (rec = record del matchup, se c'è) */
   function detBox(t,rec,verb){
@@ -2165,6 +2174,7 @@ var READY=Promise.all([
     x:'<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor" opacity=".14"/><path d="M5 5l6 6M11 5l-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
     to:'<svg viewBox="0 0 16 10"><path d="M1 5h11M9 1.5L13 5 9 8.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
     in:'<svg viewBox="0 0 14 12"><path d="M5 2.5h8M1 6h12M6 9.5h7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>'};
+  FIC.mega='<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.2" fill="#7a45d8"/><path d="M5.2 2.8c0 2.8 5.6 2.4 5.6 5.2s-5.6 2.4-5.6 5.2" stroke="#ffb84d" stroke-width="1.6" fill="none" stroke-linecap="round"/><path d="M10.8 2.8c0 2.8-5.6 2.4-5.6 5.2s5.6 2.4 5.6 5.2" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>';
   var FRES={1:'mancata',2:'protetto',3:'nessun effetto',4:'fallita'};
   var FCANT={flinch:'Tentenna',slp:'Dorme',par:'Paralizzato',frz:'Congelato',recharge:'Deve ricaricarsi',confusion:'Si colpisce da solo',attract:'Infatuato',nopp:'Senza PP'};
   function ficon(k){var s=el('i','fic '+k);s.innerHTML=FIC[FIC[k]?k:'x'];s.setAttribute('aria-hidden','true');return s}
@@ -2196,8 +2206,9 @@ var READY=Promise.all([
     if(kind==='in'){r.classList.add('fin');s.appendChild(ficon('in'))}
     if(D&&D.species[id])s.appendChild(sprById(id,''));tx.appendChild(fname(sp));r.append(s,tx,el('span','fpc',pc==null?'':pc+'%'));return kind==='ko'?fko(r):r}
   /* colonna di un lato in un turno della partita vinta: mosse, ingressi e KO nell'ordine in cui avvengono */
-  function fturnCol(t,s){
+  function fturnCol(t,s,f){
     var it=[],end=t.acts.length;
+    megasOf(f).forEach(function(x){if(x.s===s&&x.n===t.n)it.push({o:.3,sp:x.sp,el:fmegaRow(x.sp)})});
     t.acts.forEach(function(a,i){if(a[0]===s)it.push({o:i+.5,sp:a[1],el:factRow(a)})});
     t.sw.forEach(function(x){if(x[0]===s)it.push({o:(x[2]==null?end:x[2])+.2,sp:x[1],el:fmonRow(x[1],'in')})});
     t.ko.forEach(function(x){if(x[0]!==s)return;var p=(x[2]==null?end:x[2])+.1,hit=null;
@@ -2205,7 +2216,20 @@ var READY=Promise.all([
       if(hit)fko(hit.el);else it.push({o:p,sp:x[1],el:fmonRow(x[1],'ko')})});
     return it.sort(function(a,b){return a.o-b.o}).map(function(y){return y.el});
   }
-  function flegend(){var d=el('div','flegend');[['hit','Attacco'],['st','Mossa di stato'],['xb','A vuoto: mancata, protetto, nessun effetto'],['xc','Non si muove'],['in','Entra in campo']].forEach(function(x){var s=el('span');s.append(ficon(x[0]),document.createTextNode(x[1]));d.appendChild(s)});
+  function baseId(id){return isMegaId(id)&&D.species[D.species[id][8]]?D.species[id][8]:id}
+  /* megaevoluzioni di una partita: [{s (lato), n (turno), sp (specie Mega)}]; nelle partite salvate prima la specie si ricava dai nomi usati dopo */
+  function megasOf(f){
+    if(f._mg)return f._mg;var out=[];
+    f.turns.forEach(function(t){t.fx.forEach(function(x){
+      if(!MEGA.test(x[1]))return;var sp=x[2],b=x[1].replace(MEGA,'');
+      if(!sp)f.turns.forEach(function(q){q.acts.concat(q.ko).forEach(function(a){if(!sp&&a[0]===x[0]&&a[1].indexOf(b)===0&&/-Mega/.test(a[1]))sp=a[1]});q.st[x[0]].forEach(function(a){if(!sp&&a[0].indexOf(b)===0&&/-Mega/.test(a[0]))sp=a[0]})});
+      if(sp&&D.species[toId(sp)])out.push({s:x[0],n:t.n,sp:sp})})});
+    Object.defineProperty(f,'_mg',{value:out});return out;
+  }
+  /* id della forma che quel Pokémon ha in partita alla fine del turno n */
+  function formAt(f,s,id,n){var m=megasOf(f).filter(function(x){return x.s===s&&baseId(toId(x.sp))===baseId(id)&&x.n<=n})[0];return m?toId(m.sp):baseId(id)}
+  function fmegaRow(sp){var id=toId(sp),r=fmonRow(D.species[baseId(id)][0],'mega'),m=el('span','fmv fmega');m.append(ficon('mega'),el('span','fmn','Megaevolve in '+nameOf(id)));r.querySelector('.ft').appendChild(m);return r}
+  function flegend(){var d=el('div','flegend');[['hit','Attacco'],['st','Mossa di stato'],['xb','A vuoto: mancata, protetto, nessun effetto'],['xc','Non si muove'],['in','Entra in campo'],['mega','Megaevolve']].forEach(function(x){var s=el('span');s.append(ficon(x[0]),document.createTextNode(x[1]));d.appendChild(s)});
     var k=el('span','fko');k.append(el('span','nm','Nome'),el('span','fkot','KO'),document.createTextNode('Va KO'));d.appendChild(k);return d}
   function fhelp(txt){var d=el('details','info'),b=el('div');b.append(el('p','',txt),flegend());d.append(el('summary','','Come si legge'),b);return d}
   function fnode(cls,title,aside){var n=el('div','fnode'+(cls?' '+cls:'')),h=el('div','fh');h.appendChild(el('b','',title));if(aside)h.appendChild(el('span','fs',aside));n.appendChild(h);return n}
@@ -2229,26 +2253,28 @@ var READY=Promise.all([
     f.turns.forEach(function(t,k){
       var ko=function(s){return t.ko.some(function(x){return x[0]===s})},n=fnode('fturn'+(ko(1)?' good':'')+(ko(0)?' bad':''),'Turno '+t.n,'Rimasti '+t.left[0]+' – '+t.left[1]);
       mark(t,k).forEach(function(x){n.appendChild(el('span','fkey',x))});
-      n.appendChild(fcols(fturnCol(t,0),fturnCol(t,1)));
-      if(t.fx.length)n.appendChild(fchips(t.fx.map(function(x){return [fxName(x[0],x[1])]})));
+      n.appendChild(fcols(fturnCol(t,0,f),fturnCol(t,1,f)));
+      /* la Mega sta nella colonna, non tra le etichette */
+      var fx=t.fx.filter(function(x){return !MEGA.test(x[1])||!megasOf(f).some(function(m){return m.s===x[0]&&m.n===t.n})});
+      if(fx.length)n.appendChild(fchips(fx.map(function(x){return [fxName(x[0],x[1])]})));
       ch.appendChild(fstep(n));
     });
   }
   /* sconfitta: la partita persa in cui il piano dell'avversario riesce meglio (pickLoss in worker.js); Q = il suo piano */
   function loseTurn(T){var turn=-1;for(var k=T.length-1;k>=0;k--){if(T[k].left[1]>T[k].left[0])turn=k;else break}return turn}
   function drawLoseFlow(l,Q){
-    var f=l.flow,box=el('div','flow'),ch=el('div','fchart flose'),T=f.turns,fin=l.fin&&Q?pnm(Q.a,l.fin.id):'',turn=loseTurn(T);
+    var f=l.flow,box=el('div','flow'),ch=el('div','fchart flose'),T=f.turns,fin=l.fin?nameOf(formAt(f,1,l.fin.id,l.fin.turn||99)):'',turn=loseTurn(T);
     box.append(el('p','fintro','Partita '+l.game+', '+(l.ok?'persa: il piano dell’avversario riesce.':'la sconfitta più vicina al piano dell’avversario.')),
       fhelp('Tra le sconfitte ('+l.losses+') è quella in cui i tuoi Pokémon chiave cadono prima e il suo piano riesce meglio. Pokémon chiave: chi deve chiudere e le tue risposte a chi chiude per lui. Bordo verde: turno in cui va KO un suo Pokémon, rosso: uno tuo.'));
     if(Q){
       var pn=fnode('flead','Il suo piano: vincere con '+pnm(Q.a,Q.a.p)+(planCond(Q.a)?', '+planCond(Q.a):'')),ul=el('ul','fkeys');
-      l.key.forEach(function(k){var li=el('li'),d=el('span');d.append(el('b','',nameOf(k.id)),document.createTextNode(' cade al turno '+k.turn+(k.by?': '+k.mv+' di '+dn(k.by):'')));li.append(sprById(k.id,''),d);ul.appendChild(li)});
+      l.key.forEach(function(k){var li=el('li'),d=el('span');var kf=formAt(f,0,k.id,k.turn);d.append(el('b','',nameOf(kf)),document.createTextNode(' cade al turno '+k.turn+(k.by?': '+k.mv+' di '+dn(k.by):'')));li.append(sprById(kf,''),d);ul.appendChild(li)});
       if(l.key.length){pn.appendChild(el('span','fs','Toglie i tuoi Pokémon chiave:'));pn.appendChild(ul)}
       pn.appendChild(el('span','fs',!l.fin?pnm(Q.a,Q.a.p)+' non entra in campo in questa partita.':l.fin.turn?fin+' cade al turno '+l.fin.turn+', ma il vantaggio basta.':fin+' resta in piedi fino alla fine.'));
       ch.appendChild(fstep(pn));
     }
     fgame(ch,f,function(t,k){
-      var out=l.key.filter(function(x){return x.turn===t.n}).map(function(x){return 'Cade '+nameOf(x.id)+(x.close?', che doveva chiudere':', la tua risposta a '+pnm(Q.a,Q.a.p))});
+      var out=l.key.filter(function(x){return x.turn===t.n}).map(function(x){return 'Cade '+nameOf(formAt(f,0,x.id,t.n))+(x.close?', che doveva chiudere':', la tua risposta a '+nameOf(formAt(f,1,Q.a.p,t.n)))});
       if(k===turn)out.push('Svolta: da qui sei sotto');return out});
     ch.appendChild(fstep(fend(false,'Al turno '+l.turns+(T.length?', con '+T[T.length-1].left[1]+' suoi Pokémon ancora in piedi':''))));
     box.appendChild(ch);
@@ -2263,7 +2289,7 @@ var READY=Promise.all([
     if(P){var fid=P.a.p,isF=function(sp){var i=toId(sp);return i===fid||D.species[fid]&&D.species[fid][8]===i||D.species[i]&&D.species[i][8]===fid};
       var was=f.lead.st[0].some(function(x){return isF(x[0])})||T.some(function(q){return q.sw.some(function(x){return x[0]===0&&isF(x[1])})});
       if(was){var fell=T.filter(function(q){return q.ko.some(function(x){return x[0]===0&&isF(x[1])})})[0],pn=fnode('flead','Piano: vincere con '+pnm(P.a,fid)+(planCond(P.a)?', '+planCond(P.a):''));
-        pn.appendChild(el('span','fs',fell?pnm(P.a,fid)+' cade al turno '+fell.n+(P.b?' (piano B: '+pnm(P.b,P.b.p)+')':''):pnm(P.a,fid)+' resta in piedi fino alla fine'));ch.appendChild(fstep(pn))}}
+        pn.appendChild(el('span','fs',fell?nameOf(formAt(f,0,fid,fell.n))+' cade al turno '+fell.n+(P.b?' (piano B: '+pnm(P.b,P.b.p)+')':''):nameOf(formAt(f,0,fid,99))+' resta in piedi fino alla fine'));ch.appendChild(fstep(pn))}}
     var turn=winTurn(T);
     fgame(ch,f,function(t,k){return k===turn?['Svolta: da qui sei in vantaggio']:[]});
     ch.appendChild(fstep(fend(true,'Al turno '+w.turns+(T.length?', con '+T[T.length-1].left[0]+' Pokémon ancora in piedi':''))));
@@ -2787,7 +2813,7 @@ var READY=Promise.all([
   function winRecap(w){if(!w)return 'Nessuna partita vinta';var T=w.flow.turns,k=winTurn(T);return 'Lead '+w.lead.split(' + ').map(dn).join(' + ')+', '+w.turns+' turni'+(k>-1?', svolta al turno '+T[k].n:'')}
   function lossRecap(t){
     var l=t.lose,L=t.lossFlow;
-    if(l){var k0=l.key.slice(0,2).map(function(x){return nameOf(x.id)+' (turno '+x.turn+')'});return k0.length?(k0.length>1?'Cadono ':'Cade ')+andList(k0):l.turns+' turni'}
+    if(l){var k0=l.key.slice(0,2).map(function(x){return nameOf(formAt(l.flow,0,x.id,x.turn))+' (turno '+x.turn+')'});return k0.length?(k0.length>1?'Cadono ':'Cade ')+andList(k0):l.turns+' turni'}
     if(!L)return 'Nessuna partita persa';var k=lossKeys(L),s=(L.n===1?'Una partita, ':'Media di '+L.n+' partite, ')+fnum(L.avgTurns)+' turni';
     if(k.key>-1){var t=L.turns[k.key],ko=t.ko[0][0];s+=', turno chiave '+t.n+(ko?' (KO di '+dn(ko[0])+' nel '+pctOf(ko[1],t.g)+'%)':'')}
     return s;
@@ -2855,7 +2881,7 @@ var READY=Promise.all([
       G.forEach(function(x){done[x.id]=1});
       if(G.length>1){box.appendChild(groupItem(G));return}
       var old=muOld(rec);
-      box.appendChild(muItem(rec,{old:old,redo:(old||!rec.item.four||!rec.item.plan||!rec.item.plan[0]||!rec.item.plan[0].a.fin||!rec.item.lose&&rec.item.losses)&&savedTeam(rec.tid)&&rec.tid===teams[active].id,foot:function(){return muFoot([rec],detBox(rec.item,rec),'Elimina questo matchup')}}));
+      box.appendChild(muItem(rec,{old:old,redo:(old||!rec.item.four||!rec.item.plan||!rec.item.plan[0]||!rec.item.plan[0].a.fin||!rec.item.lose&&rec.item.losses||rec.item.four.some(function(q){return q&&!q.mega&&megaTwo(q)}))&&savedTeam(rec.tid)&&rec.tid===teams[active].id,foot:function(){return muFoot([rec],detBox(rec.item,rec),'Elimina questo matchup')}}));
     });
   }
   /* «Salva matchup» / «Salva gruppo» sotto i risultati dei «Matchup specifici»: un record per avversario, legati da g = {id, k} */

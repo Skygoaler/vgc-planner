@@ -595,6 +595,10 @@ Richiesta dell'utente: non più la media delle sconfitte, ma una partita vera in
 Prova: 42 coppie di top team, 20 partite Fast-Sim: una sconfitta scelta ovunque ce n'era una; partite identiche a prima (60 su 60, log compreso). Circa 5 KB senza il log.
 `strat` e `keys` (strategie e turni chiave) si calcolano e si salvano ancora, ma la pagina non li mostra più.
 
+**La Mega usata davvero (24/12/2026)**: `flow` segna la specie Mega in `fx`, il worker conta chi megaevolve per ogni scelta di 4 (`mega` in `myPicks`/`oppPicks`) e
+`matchPlan` riceve quella più frequente: con due Megapietre tra i 4 il piano mostrato fa megaevolvere quella (`gamePlans(…, only)`). Prima, coi 4 fissati e Fast-Sim, il piano
+indicava un'altra Mega in circa 45 casi su 77; ora in 0 su 29. Le partite non cambiano (30 su 30 identiche, log compreso).
+
 ### Banco di prova strategico (dal 22/12/2026)
 In `bench/`, solo Node e sviluppo:
 - `positions.cjs`: 17 posizioni con risposta nota (3 dal video di Xephyr), premesse controllate sul motore. Dice quanto spesso l'IA da la

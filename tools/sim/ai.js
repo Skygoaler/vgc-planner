@@ -2089,7 +2089,7 @@
   // The best plans of a side, best first, one per finisher and speed control:
   // { p, mega, speed ''|tailwind|trickroom, setter, weather, wxSetter, sub, beats, obstacles: [{ foe, by }], open, second, s }
   // (indexes in the team; mega, veil (who uses Aurora Veil) and the setters are -1 when there is none; perish: a perish trap)
-  function gamePlans(battle, side) {
+  function gamePlans(battle, side, only) { // only: just the plans where this Pokemon Mega Evolves (for the page)
     const mine = side.pokemon, foes = side.foe.pokemon, n = mine.length, size = Math.min(4, n);
     const { T, setters, foeW } = matchupTables(battle, side);
     const megas = [-1].concat([...mine.keys()].filter(i => megaOf(battle, mine[i])));
@@ -2110,6 +2110,7 @@
     const stone = mine.map(p => !megaOf(battle, p) ? 0 : ['lightningrod', 'stormdrain', 'intimidate'].includes(p.ability) || WX_SET_AB[p.ability] ? 0.5 : 1);
     const sup = mine.map(p => supportValue(battle, p)), subs = combos(n, size), best = new Map();
     for (const c of conds) for (const mega of c.mega !== null ? [c.mega] : megas) {
+      if (only !== undefined && mega !== only) continue;
       // The weather is not mine alone: a foe that sets another one fights in it, and the others may too. My setter keeps the
       // last word only if it sets the weather by ability and again when it Mega Evolves (Tyranitar).
       const holds = c.wxSetter >= 0 && c.wxSetter === mega && WX_SET_AB[mine[mega].ability] === c.weather;
@@ -2208,16 +2209,18 @@
 
   // The plan of a side with the four it brings, as data for the page ("Piano partita"): no game is played. four, foeFour: indexes of
   // the team, foeFour only when the four of the foe are known (else its six count). finisher: the species the AI was playing for, if
-  // known. Returns { a, b } (b: the best plan of the other three, for when the first finisher has fallen, or null) and jobs (species -> its tasks).
+  // known. mega: with two Mega Stones among the four, the species that Mega Evolved most often in the games: the plan is one that evolves it.
+  // Returns { a, b } (b: the best plan of the other three, for when the first finisher has fallen, or null) and jobs (species -> its tasks).
   // a.fin: hits [[move, [foes it beats with it], stat it lowers on the user|'recharge'|'']], fast [foes outsped only thanks to the plan], wx [[species, [speed|move, name]]] who uses the weather.
   // now, soft, foes, psy: see below.
   const JOB_MOVES = ['fakeout', 'followme', 'ragepowder', 'tailwind', 'trickroom', 'helpinghand', 'taunt', 'encore', 'partingshot', 'reflect', 'lightscreen', 'willowisp', 'thunderwave', 'icywind', 'electroweb', 'wideguard'];
-  function matchPlan(battle, side, four, foeFour, finisher) {
+  function matchPlan(battle, side, four, foeFour, finisher, mega) {
     const all = side.pokemon, foe = side.foe, foeAll = foe.pokemon;
     side.pokemon = four.map(i => all[i]); if (foeFour) foe.pokemon = foeFour.map(i => foeAll[i]);
     try {
       let mine = side.pokemon; const foes = foe.pokemon, sp = i => i >= 0 && mine[i] ? mine[i].set.species : null, fo = j => foes[j].set.species;
-      const plans = gamePlans(battle, side); if (!plans.length) return null;
+      const two = mega && mine.filter(p => megaOf(battle, p)).length > 1, same = two ? gamePlans(battle, side, mine.findIndex(p => p.set.species === mega)) : [];
+      const plans = same.length ? same : gamePlans(battle, side); if (!plans.length) return null;
       const A = plans.find(p => sp(p.p) === finisher) || plans[0];
       // Rage Powder does not draw Grass types, Overcoat and Safety Goggles (gamePlans does not know)
       const covers = (i, j) => mine[i].moveSlots.some(s => s.id === 'followme') || !(foes[j].getTypes().includes('Grass') || foes[j].ability === 'overcoat' || foes[j].item === 'safetygoggles');

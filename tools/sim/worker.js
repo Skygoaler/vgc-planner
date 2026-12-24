@@ -10,7 +10,7 @@
  *      ai 'smart' = the search AI of ai.js (looks ahead, about 8 times slower), 'fast' or missing = the quick heuristic AI
  * out: { type:'progress', key, done, n }   every 10 games
  *      { type:'result', key, r:{ n (games finished), asked, crashed (engine exceptions, left out), wins, ties, winRate, avgTurns, myLeads:{lead:{g,w}}, oppLeads:{lead:n},
- *                                oppBrought:{species:n}, myBrought:{species:{g,w}}, myPicks:[{lead:[sp,sp],back:[sp,sp],g,w}] (most played first), oppPicks (the same for the opponent; w = games I won), pick, oppPick (as asked or null), fallbacks, errors, lose:{game,turns,losses,ok,fin,key,flow,lines}|null (a lost game, pickLoss below),
+ *                                oppBrought:{species:n}, myBrought:{species:{g,w}}, myPicks:[{lead:[sp,sp],back:[sp,sp],g,w,mega:{Mega species: games it evolved in}}] (most played first), oppPicks (the same for the opponent; w = games I won), pick, oppPick (as asked or null), fallbacks, errors, lose:{game,turns,losses,ok,fin,key,flow,lines}|null (a lost game, pickLoss below),
  *                                win:{game,turns,lead,leadWins,wins,flow,lines}|null (a won game, see VGCSim.flow),
  *                                strat, keys (sumGames, below; saved, not shown), plan:[mine, the opponent's] (plansOf, below)|null } }
  *      { type:'error', key, error }
@@ -75,7 +75,9 @@ function play(job) {
       const lead = idx.slice(0, 2).map(k => sets[k].species).join(' + ');
       /* the whole choice: lead in order, back as a pair (its order does not matter) */
       const back = idx.slice(2).map(k => sets[k].species).sort(), pk = lead + ' | ' + back.join(' + ');
-      const P = picks4[s][pk] || (picks4[s][pk] = { lead: idx.slice(0, 2).map(k => sets[k].species), back, idx, fin: {}, g: 0, w: 0 }); P.g++; if (won) P.w++;
+      const P = picks4[s][pk] || (picks4[s][pk] = { lead: idx.slice(0, 2).map(k => sets[k].species), back, idx, fin: {}, mega: {}, g: 0, w: 0 }); P.g++; if (won) P.w++;
+      /* which of the four Mega Evolved in this game (one per side at most) */
+      for (const T of g.flow.turns) for (const x of T.fx) if (x[0] === s && x[2]) P.mega[x[2]] = (P.mega[x[2]] || 0) + 1;
       if (g.finisher && g.finisher[s]) P.fin[g.finisher[s]] = (P.fin[g.finisher[s]] || 0) + 1;
       if (s === 0) {
         const L = r.myLeads[lead] || (r.myLeads[lead] = { g: 0, w: 0 }); L.g++; if (won) L.w++;
@@ -120,12 +122,17 @@ function play(job) {
   return r;
 }
 
+/* the species, among the four of a pick, that Mega Evolved in most of its games (undefined: none did) */
+function evolved(p) {
+  const top = Object.keys(p.mega).sort((x, y) => p.mega[y] - p.mega[x])[0];
+  return top && p.lead.concat(p.back).find(sp => isMon(top, sp));
+}
 /* the game plan of each side with the four it brings most often (VGCAI.matchPlan): [mine, the opponent's], null if it cannot be read */
 function plansOf(setsA, setsB, tops, fixed) {
   try {
     const b = new PS.Battle({ formatid: VGCSim.FORMAT, seed: [1, 2, 3, 4] });
     b.setPlayer('p1', { name: 'A', team: setsA }); b.setPlayer('p2', { name: 'B', team: setsB });
-    return tops.map((p, s) => p ? VGCAI.matchPlan(b, b.sides[s], p.idx, fixed[1 - s], Object.keys(p.fin).sort((x, y) => p.fin[y] - p.fin[x])[0]) : null);
+    return tops.map((p, s) => p ? VGCAI.matchPlan(b, b.sides[s], p.idx, fixed[1 - s], Object.keys(p.fin).sort((x, y) => p.fin[y] - p.fin[x])[0], evolved(p)) : null);
   } catch (err) { return null; }
 }
 

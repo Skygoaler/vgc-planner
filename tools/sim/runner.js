@@ -124,6 +124,7 @@
   // { lead: { st, fx }, turns: [{ n, acts: [[side, species, move, target|null, res, spread 0/1]], ko: [[side, species]],
   //   res: 0 ok, 1 missed, 2 protected, 3 no effect (immune), 4 failed, 5 could not move (move = reason: flinch, slp, par...);
   //   1-4 only when no target was hit. Old saved games have [side, species, move, target, miss 0/1].
+  //   a Mega Evolution is an fx with a 3rd value, the Mega species (missing in old saved games).
   //   ko has a 4th value 1 when the last damage was not a move (weather, status, recoil, Life Orb...).
   //   ko and sw also carry pos = how many acts of the turn came before (missing in old saved games).
   //   sw: [[side, species]], fx: [[side (-1 = field), label]], st: [[[species, hp%]] x2] (on the field when the turn
@@ -157,7 +158,7 @@
       switch (t) {
         case 'switch': case 'drag': if (t === 'switch') close(); sp[s] = p[3].split(',')[0]; hp[s] = hpPct(p[4]); if (cur.n > 0) cur.sw.push([sideOf(s), sp[s], cur.acts.length]); break;
         case 'detailschange': if (s) sp[s] = p[3].split(',')[0]; break;
-        case '-mega': if (s) cur.fx.push([sideOf(s), 'Mega ' + p[3]]); break;
+        case '-mega': if (s) cur.fx.push([sideOf(s), 'Mega ' + p[3], sp[s]]); break;
         case 'move': close(); if (s && sp[s]) {
           const tg = slot(p[4]), spread = /\[spread\]/.test(line);
           const row = [sideOf(s), sp[s], p[3], tg && tg !== s && !spread ? sp[tg] || null : null, 0, spread ? 1 : 0];
