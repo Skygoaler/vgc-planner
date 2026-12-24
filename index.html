@@ -3961,7 +3961,8 @@ var READY=Promise.all([
     if(document.visibilityState!=='visible'||!box.hidden)return;
     fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){
       var h=r.ok&&r.headers.get('Last-Modified');
-      if(h&&Date.parse(h)>mine)box.hidden=false;
+      /* i server di GitHub danno orari diversi di qualche secondo per la stessa pubblicazione: conta solo oltre un minuto */
+      if(h&&Date.parse(h)-mine>60000)box.hidden=false;
     }).catch(function(){});
   }
   btn.onclick=function(){
