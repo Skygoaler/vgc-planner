@@ -33,7 +33,7 @@ $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
 $names = @()
 for ($i = 0; $i -lt $files.Count; $i++) {
   $im = [System.Drawing.Image]::FromFile($files[$i].FullName)
-  $sc = [math]::Min(1, [math]::Min($cell / $im.Width, $cell / $im.Height))
+  $sc = [math]::Min(1.0, [math]::Min($cell / $im.Width, $cell / $im.Height)) # 1.0: with an integer 1 PowerShell rounds the scale to 0
   $w = [int]($im.Width * $sc); $h = [int]($im.Height * $sc)
   $x = ($i % $cols) * $cell + [int](($cell - $w) / 2); $y = [math]::Floor($i / $cols) * $cell + [int](($cell - $h) / 2)
   # small pixel-art icons stay sharp; large ones are scaled down smoothly
