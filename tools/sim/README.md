@@ -10,7 +10,7 @@ congelamento massimo 3 turni, mosse ribilanciate, una Mega per partita).
 | `build-sim.mjs` | lo genera con esbuild; scarica il commit fissato in `tools/.cache/showdown` se manca |
 | `ai.js` | IA delle scelte (`window.VGCAI`): team preview, mosse e bersagli, cambi forzati. Due modi: **ricerca** (predefinito, «IA che prevede», versione 2) ed **euristico** (`{mode:'heuristic'}`, «IA veloce», versione 1) |
 | `runner.js` | `window.VGCSim.run(...)`: gioca N partite (opzione `ai`: un oggetto per entrambi i lati o `[latoA, latoB]`, unito a `VGCAI.SEARCH_DEFAULTS`) e riassume vittorie, lead, Pokémon portati, partite tipo con log in italiano |
-| `worker.js` | Web Worker della pagina (sezione «Matchup sfavorevoli»): importa i tre file sopra, gioca le partite che la pagina gli manda (`job.ai`: 'smart' = ricerca, altrimenti euristica; anche le partite rigiocate per log e flowchart usano la stessa IA) e riassume vittorie, lead, Pokémon portati e una partita persa con il log. Le partite che il motore non finisce sono scartate e contate |
+| `worker.js` | Web Worker della pagina (sezione «Matchup sfavorevoli»): importa i tre file sopra, gioca le partite che la pagina gli manda (`job.ai`: 'smart' = ricerca, altrimenti euristica; anche le partite rigiocate per log e flowchart usano la stessa IA) e riassume vittorie, lead, Pokémon portati e due partite col log, una vinta e una persa (`pickLoss`). Le partite che il motore non finisce sono scartate e contate |
 | `teams/` | team di esempio in formato Showdown (EVs = SP) |
 | `bench/` | **Node, solo sviluppo**: `ab.cjs` misura una nuova `ai.js` contro una copia precedente (coppie di top team a lati invertiti, `--check` per lo stato prima e dopo ogni scelta), `metrics.cjs` le metriche di comportamento. Non si pubblica |
 | `package.json` | dipendenze di build (esbuild, ts-chacha20): `node_modules/` non va pubblicato |
@@ -55,7 +55,7 @@ Il bot usa una rete addestrata con 330 milioni di partite, i cui pesi non sono p
 4. **Scelta**: la tabella è un gioco a somma zero e si risolve con *regret matching+* (400 iterazioni). L'IA estrae la
    sua mossa dalla strategia mista: protegge quando l'avversario ha un colpo forte, ma non sempre, così non è prevedibile.
 5. Cambi forzati: ogni sostituto possibile si prova su una copia e si valuta come sopra.
-La tabella di un turno si calcola una volta e la usano entrambi i lati.
+La tabella di un turno serve a entrambi i lati solo quando non c'è più niente di nascosto; altrimenti ogni lato fa la sua (sezione «I back dell'avversario»).
 
 ### Piani di gioco (win condition), dal 18/12/2026
 Prima l'IA sceglieva i 4 Pokémon solo per matchup uno contro uno, con le Mega valutate nella forma base: un team pioggia
@@ -306,9 +306,8 @@ simile contro un avversario simile e passa al worker la loro scelta di partenza.
 - **IA**: `chooseTeam(battle, side, rnd, want)` con `want = {lead, must, mega}` sceglie solo tra le scelte di 4 che
   contengono lead e must, con quella Mega, e mette in lead la coppia del replay. Il resto (chi riempie i posti liberi, la
   Mega se il replay non la dice) resta il calcolo normale. `runner.playOne` accetta l'oggetto al posto della stringa.
-- **Risultato** (`r.rp` del worker): partite e vittorie con la strategia e con la scelta dell'IA. La pagina lo mostra come
-  prima riga di «Strategie vincenti» («Dai tuoi replay: lead …», rossa se rende 10 punti meno delle scelte dell'IA) e nella
-  nota dei «Matchup specifici».
+- **Risultato** (`r.rp` del worker): partite e vittorie con la strategia e con la scelta dell'IA. La pagina lo mostra nei
+  «Dettagli» della scheda («Dai tuoi replay vinti, lead …») e nella nota dei «Matchup specifici».
 
 Verifiche (18/12/2026): senza replay il risultato è identico alla versione precedente (200 partite con l'IA veloce e 20 con
 l'IA che prevede, sun-lpz contro lorcy: stessi lead, stesse vittorie, stessi turni); con due strategie (pesi 2 e 1) lo
@@ -353,6 +352,283 @@ quella col tentennamento contro un bersaglio più lento; con Covert Cloak o un b
 Limite: la ricerca gioca ogni cella con un solo seed (`seeds: 1`), quindi nel singolo turno vede un solo esito possibile
 dell'effetto; la probabilità giusta la danno i punteggi dei candidati e la media su molti turni.
 
+### Lead provati sul motore (dal 22/12/2026)
+Prima il lead era la somma di due voti singoli piu punti fissi per i supporti: due supporti insieme uscivano spesso (Indeedee-F +
+Whimsicott nel 60% dei preview di LpZ), anche se quel lead rende 42,9% contro il 60,8% di Regidrago + Whimsicott (240 partite Deep-Sim
+per coppia, 40 avversari).
+
+**Nessun voto statico riconosce un buon lead.** Tabelle con tutte le coppie forzate, 21 team, 80 partite Fast-Sim per coppia (240 per LpZ).
+Su 10 team tenuti da parte il voto vecchio rende quanto un lead a caso (0,0 punti) e i voti di coppia provati tra -1,1 e +0,4; in partita il voto
+di coppia perdeva (47,1% su 2000). La posizione dopo **due turni giocati** invece prevede la resa: correlazione 0,54 sui primi 11 team e
+0,42 sui 10 mai visti, dove il lead migliore rende circa 8 punti sopra il caso.
+
+Come funziona (`leadTable`, `leadTrial`, `trialLead` in `ai.js`, parametri `LEAD`):
+1. una volta per matchup, ogni coppia di lead candidata dei due team (sezione «Piano partita») gioca 8 prove di 2 turni con l'IA veloce contro coppie avversarie diverse;
+2. la posizione si valuta con `evaluate`; il valore della coppia e la media, corretta per la forza delle coppie incontrate;
+3. si aggiunge 0,4 x cio che il lead da al piano del team (`planBonus`): Trick Room e meteo rendono dopo i turni provati;
+4. il lead si estrae con softmax, gli altri due sono quelli del piano (`chooseTeam` con `want.lead` e `want.must`).
+
+Lead fissati a mano e replay vinti hanno la precedenza e non fanno prove. Le prove usano seed propri e dipendono solo dai due team: stesso
+seed, stesso risultato, qualunque partita sia stata giocata prima. **Costo**: 1,5-2 secondi per matchup e per worker, una volta
+sola (3-4 prima del piano partita); pesa su «Tutti i team del meta», dove i matchup sono centinaia.
+
+Misure contro la versione del commit `7764f23`:
+
+| | Forza | Comportamento (nuova / vecchia) |
+|---|---|---|
+| IA veloce, 100 coppie di team | **57,3% su 2000** (+-2,2) | due supporti in lead 10 / 158; miglior attaccante vivo alla fine 686 / 391 |
+| IA che prevede, 56 coppie | **54,8% su 560** (+-4,2) | due supporti in lead 3 / 22; miglior attaccante vivo alla fine 181 / 126 |
+
+35.304 controlli di stato senza differenze, 0 scelte rifiutate. I doppi supporti restano possibili (Farigiraf + Incineroar nei team Trick Room).
+Trick Room e Tailwind attive si vedono meno di prima (turni-Pokemon 503 / 718 e 198 / 318): da ricontrollare con il pianificatore.
+
+### Piano partita: win condition (dal 22/12/2026)
+Prima dei lead l'IA si chiede **come vince** (`gamePlans` in `ai.js`, circa 20-40 ms, nessuna partita giocata):
+1. confronta ogni mio Pokémon con ogni avversario: turni per il KO, chi muove prima, PS che restano. Danni del motore,
+   forma base e Mega, nel meteo che ogni team porta. Dragon Energy, Eruption e Water Spout calano se si muove per secondi;
+2. ripete il confronto con Tailwind e con Trick Room, se il team li ha. La condizione ha un costo, più alto se chi la mette
+   rischia il KO prima di agire o se deve metterla chi vuole vincere;
+3. per ogni scelta di 4 e di Mega cerca il **finalizzatore**: chi batte più avversari. Quelli che lo fermano sono **ostacoli** e
+   contano come tolti solo se tra i 4 c'è chi li batte;
+4. `planLeads` ordina i lead che avviano il piano: chi mette la condizione, chi la usa, chi toglie gli ostacoli, chi copre.
+
+Le prove sul motore ora si fanno solo sui lead dei tre piani migliori (al massimo 8 per lato, non 15) e portano i 4 del piano.
+Il piano scelto resta in `GAME_PLAN` e vale anche durante la partita (sezione «Seguire il piano in partita»).
+`node tools/sim/bench/plans.cjs --pairs 0:1` scrive i piani in italiano (indici dei top team, da 0).
+
+La neve apre anche Aurora Veil (danni subiti x 2/3) e chi intrappola piu Perish Song vale un perish trap: senza queste due voci i team
+neve non portavano piu chi mette la neve.
+
+Misure contro la versione della fase 1 (solo lead provati): **gioca alla pari**, con meta delle prove (1,5-2 secondi per matchup invece di 3-4).
+
+| | Forza | Comportamento (nuova / fase 1) |
+|---|---|---|
+| IA veloce, 100 coppie | 49,0% su 2000 (+-2,2) | turni-Pokemon in Trick Room 643 / 542, in Tailwind 215 / 171; due supporti in lead 28 / 10 |
+| IA che prevede, 56 coppie | 49,1% su 560 (+-4,2) | |
+
+Sui 10 team mai visti il lead scelto rende 43,3 (fase 1: 43,2; a caso: 39,6). 35.092 controlli di stato senza differenze, 0 scelte rifiutate.
+Il guadagno di forza non c'e ancora perche il piano serve solo a scegliere i 4 e il lead: in questa versione durante la partita l'IA non lo seguiva (lo fa dal 23/12/2026, sezione «Seguire il piano in partita»).
+
+**Limiti**: i duelli sono uno contro uno, più il caso di due miei sullo stesso bersaglio; Protect, Fake Out e redirezione
+contano solo come punti di supporto (Follow Me anche come copertura); la Trick Room dell'avversario non è considerata.
+
+### Le regole del giocatore e due difetti corretti (23/12/2026)
+L'utente ha scritto come giocherebbe i cinque matchup di `docs/piani-da-giudicare.md`; piani, motivi e regole ricavate stanno in
+`docs/piani-del-giocatore.md`. Controllando i suoi motivi sul motore sono usciti due difetti:
+
+1. **Abilita e strumenti ignorati per chi non e in campo.** Il motore li spegne (`ignoringAbility`, `ignoringItem`), quindi le stime al
+   preview e per le riserve perdevano Life Orb, No Guard, Aerilate, Assault Vest...: 219 stime diverse su 576, 125 di oltre 15 punti di PS
+   (Zap Cannon di Mega Raichu Y contata a meta). Ora `onField` stima sempre come se fossero in campo.
+   50,4% su 2000 Fast-Sim (+-2,2): numeri giusti, stessa forza, piu Trick Room (turni-Pokemon 789 / 509).
+2. **Una sola spread per specie.** Garchomp si gioca fisico e Mega Garchomp speciale, ma `data/sets.json` teneva solo la seconda: i
+   Garchomp fisici avevano 0 SP in Attacco. Ora ci sono le varianti `ph` / `sc` e si sceglie dalle mosse (`spreadFor` in `index.html`,
+   stessa regola in `simulate.ps1` e `bench/lib.cjs`). Riguardava 41 set su 3036, 28 di Garchomp.
+
+**Regole nel pianificatore** (`gamePlans`, `planLeads`): una risposta fa KO subito, o combatte un avversario che intanto non minaccia nessuno
+dei quattro; due Pokemon insieme possono togliere un ostacolo; guerra di meteo (chi cambia il mio meteo va tolto per primo, il mio
+setter entra tardi, salvo chi lo rimette megaevolvendo e salvo Aurora Veil); seconda Megapietra penalizzata; Follow Me copre chi teme
+una mossa; Intimidate avversario; Tailwind avversario; l'unico che toglie un ostacolo non parte in lead; tiri di danno prudenti.
+
+| Misura | Risultato |
+|---|---|
+| IA veloce, contro la versione senza regole | 49,9% su 2000 (+-2,2) |
+| IA che prevede, contro la fase 1 | 54,1% su 560 (+-4,2) |
+| In comune con i piani del giocatore (`plans.cjs --check 1`) | 17 Pokemon su 20 e 3 lead su 5; senza regole 16 e 3 |
+
+Cinque matchup sono pochi per dire che i piani sono migliori: le regole si tengono perche le ha date un giocatore e non costano forza.
+
+### Seguire il piano in partita (fase 4, 23/12/2026)
+Quattro cambi a Deep-Sim, uno alla volta:
+1. **Sostituti dopo un KO.** `Battle.choose` esegue da solo il turno quando l'ultimo lato ha scelto, quindi `commit` diceva «falso»: `settle` non
+   partiva (166 celle su 394 valutate col posto vuoto) e `searchSwitches` dava -9 a ogni opzione, cioè **il sostituto era scelto a caso**. Ora
+   entrano e si valutano. Una cella che il motore non riesce a giocare vale quanto la posizione di adesso, non più 0.
+   Dopo un cambio a metà turno (Parting Shot, U-turn) la copia toglie dalla coda la mossa già scelta dall'avversario: l'IA non deve conoscerla.
+2. **Mosse che falliscono**: `statusFails` (Prankster contro i tipi Buio, Good as Gold, Magic Bounce) e `priorityBlocked` (Psychic Terrain,
+   Armor Tail, Dazzling, Queenly Majesty, anche per Fake Out).
+3. **Candidati tattici** (`TACTICS`, fino a 4 oltre `width`): Taunt, Encore, Fake Out, Follow Me, Wide / Quick Guard e Disable quando il loro punteggio
+   dice che è il momento (24 o più), col compagno che agisce o che si protegge; doppio Protect se il Tailwind o la Trick Room avversari finiscono nel turno.
+4. **Il piano nella valutazione** (`planWeights`, `ROLE`): a ogni turno si rifanno i duelli coi Pokémon vivi e i PS di adesso. Chi chiude, chi è
+   l'unico a togliere un ostacolo e gli ostacoli stessi pesano di più in `evaluate` (media 1 tra i vivi). Se chi chiude cade o l'avversario mostra la
+   Mega, il piano cambia da solo. Chi chiudeva nel piano del preview ha un vantaggio, ma solo nella tabella del lato che lo ha scelto.
+
+| Misura | Risultato |
+|---|---|
+| Posizioni di prova, Deep-Sim (17, 20 prove) | 58% prima, **74%** dopo |
+| Sostituti corretti, contro la versione di prima | 48,4% su 560 (+-4,2) |
+| Sostituti con la ricerca contro quelli coi punteggi veloci | 53,6% su 560 (+-4,2) |
+| Mosse che falliscono e candidati tattici, da soli | 51,3% su 560 (+-4,2) |
+| Piano nella valutazione, da solo | 48,4% su 560 (+-4,2) |
+| Tutto insieme, Fast-Sim | 50,8% su 2000 (+-2,2) |
+| Tutto insieme, Deep-Sim | **53,4%** su 1120 (+-3,0), 25.343 controlli di stato senza differenze, 0 scelte rifiutate |
+
+Il codice è stato rivisto da un secondo agente: ha trovato la mossa avversaria visibile dopo un pivot e quattro posizioni di prova sbagliate, tutto corretto.
+**Le misure da 560 partite qui sopra precedono quelle correzioni** (nelle prime due il difetto c'era solo nella versione con la ricerca corretta: caso raro, 1 sostituto su 25).
+
+**Resta fuori**: la ricerca guarda un turno solo, quindi preparare (Taunt più Protect, Protect con entrambi sull'ultimo turno di Trick Room, Encore) vale ancora
+troppo poco: `v1-nega-trick-room` e `v2-ultimo-turno-tr` sono a 0%.
+
+### I back dell'avversario (fase 2, 23/12/2026)
+Dopo il preview l'IA conosce i 6 set, chi è entrato in campo e quanti ne restano: **non** chi c'è in panchina, né chi l'avversario ha deciso di
+megaevolvere. Se lo immagina (`foeBacks`, `HIDE`):
+- **regola sulle Mega**: un team porta quasi sempre una Megapietra, raramente nessuna o due;
+- **piano riconosciuto**: un Pokémon è più probabile se lo usano i piani dell'avversario contro il mio team (`gamePlans` dal suo lato, coi soli 6 contro
+  6 pubblici). Mega, Tailwind e Trick Room visti in partita alzano i piani coerenti. Nessun back è mai dato per impossibile.
+
+**Ricerca** (`scenarios`, `hiddenTable`, `solveHidden`): i 3 back più probabili (il terzo fa sì che ogni Pokémon possibile compaia in almeno uno).
+La mia strategia è una sola per tutti gli scenari, la sua è una per scenario perché lui sa chi ha. Una cella in cui nessun ignoto entra si gioca una
+volta e si valuta in ogni scenario. I sostituti dopo un KO si valutano come media sugli scenari. Fast-Sim usa lo scenario più probabile (`withBack`).
+`hide: 0` torna a vedere tutto, `hide: 'uniform'` dà a tutti i back lo stesso peso (solo per le misure).
+
+**Quanto indovina**, su replay pubblici di giocatori veri (`bench/replays.cjs`, 315 preview di 116 coppie di team, pesi stimati e provati su partite diverse):
+
+| Dopo aver visto il lead | Primo tentativo | Primi tre | Punteggio (più basso è meglio) |
+|---|---|---|---|
+| A caso | 17% | 50% | 1,684 |
+| Solo i piani | 28% | 62-64% | 1,632 |
+| Solo la regola sulle Mega | 30% | 73% | 1,556 |
+| Regola e piani (in uso) | 33% | 74% | 1,538 |
+
+Il merito è quasi tutto della regola sulle Mega; il contributo dei piani è piccolo e non dimostrato (+0,020, intervallo da -0,006 a 0,041).
+Contro l'IA stessa la previsione sembra perfetta (34 su 36), ma è circolare: stesso pianificatore dai due lati. **Va misurata solo sui giocatori.**
+
+| Misura | Risultato |
+|---|---|
+| Deep-Sim contro la versione che vede i back | 52,3% su 560 (+-4,2): pari |
+| Fast-Sim contro la versione che vede i back | 50,0% su 2000 (+-2,2): pari |
+| Back riconosciuti contro back tutti uguali, Deep-Sim | 49,6% su 560 (+-4,2): **nessun guadagno di forza misurato** |
+| Fughe: back veri e Mega segreta scambiati, la scelta cambia? | Deep-Sim 0 su 198; Fast-Sim 0 su 298, sui team col meteo (211 mosse, 87 sostituti) |
+| Tempo di Deep-Sim | da 2,1 a 4,9 secondi per partita su un processo |
+
+La misura di Deep-Sim è di poco precedente all'ultima correzione (sostituti di Fast-Sim, usati da Deep-Sim solo quando la scelta è una sola).
+**Limiti**: chi pensa assume che l'avversario conosca i miei back (prudente). Illusion non è gestita: Zoroark-Hisui, 1 team su 506, viene riconosciuto.
+Le posizioni di prova non misurano questa fase: non hanno back da indovinare.
+
+### L'IA e i giocatori veri (dal 23/12/2026)
+`replays.cjs` fa scegliere all'IA i 4 e il lead dalle stesse due team list di un replay e conta quanti coincidono. È un controllo contro le abitudini
+che nessun giocatore ha, non un traguardo: i giocatori sono di ogni livello e le team list non hanno gli SP.
+
+| 328 preview, 284 con tutti e 4 visti | 4 in comune (a caso 2,67) | Stessi 4 (7%) | Stesso lead (7%) |
+|---|---|---|---|
+| IA di partenza | 2,70 | 10% | 13% |
+| Fase 1 (lead provati) | 2,71 | 9% | 13% |
+| Con i piani (in uso) | **2,89** | **18%** | 13% |
+
+Il pianificatore avvicina i 4 a quelli dei giocatori; **sul lead nessun progresso**. I giocatori portano due Megapietre nel 18% dei casi, i nostri piani nel 4%.
+
+### Quattro scelti, due Megapietre, cambi (23/12/2026, indicazioni dell'utente)
+- **I 4 scelti in «Scelta lead» sono noti all'altra IA** (`KNOWN`, `foeFour` di `chooseTeam`), da qualunque lato: sceglie i suoi 4 e il lead contro
+  quei 4 e in battaglia non deve indovinare nulla. Chi megaevolverà resta segreto. I 4 scelti dall'IA e quelli presi dai replay vinti restano nascosti;
+  i 4 migliori dell'ultima simulazione sono solo un'informazione nella pagina e non arrivano all'IA.
+  Avere i propri 4 noti costa: 41% di vittorie contro 55% con gli stessi 4 nascosti (Fast-Sim, 40 matchup da 20 partite, -14 punti +-9).
+- **Due Megapietre «quasi mai», con meno peso**: `PLAN.stone` da 0,8 a 0,4. I piani migliori con due passano dal 3% all'11% (5 e 21 su 185; i giocatori
+  18%). Forza pari: Fast-Sim 49,3% su 2000 (+-2,2).
+- **Cambi**: Deep-Sim provava il cambio del Pokémon di sinistra molto più spesso di quello di destra (383 e 136 decisioni su 439 nei turni 1-3), solo per
+  la posizione. Ora comincia da chi è messo peggio (`switchNeed`) e prova anche l'altro se in panchina c'è di meglio: 299 e 311. Sneasler a destra
+  contro Salamence esce 7 volte su 22, prima mai. Forza pari: Deep-Sim 52,9% su 560 (+-4,2). Cambi 784 contro 615; quelli annullati entro due turni
+  restano il 21% (16 su 77, prima 9 su 43). Partita circa un quinto più lenta.
+- Verifiche: posizioni 74% come prima; nessuna fuga (66 decisioni Deep-Sim, 298 Fast-Sim); 0 scelte rifiutate; stesso seed, stesso risultato.
+- Replay dopo questi cambi: 4 in comune 2,85, stessi 4 14%, stesso lead 12%; back 34% e 74%. Lo «stessi 4» era 18%: la differenza è di pochi casi
+  e può essere rumore, ma va ricontrollata al prossimo cambio.
+
+### Guardare prima di attaccare e Helping Hand (23/12/2026)
+Dal ragionamento dell'utente su Sneasler contro Salamence (`docs/piani-del-giocatore.md`). Tre difetti corretti:
+- **Protect sempre tra le scelte provate**, nei due posti e oltre `width` (non subito dopo un altro Protect). Deep-Sim prevedeva il Protect di Heatran
+  al 97%, ma tutte le sue scelte contenevano lo stesso attacco su di lui.
+- **Mosse di supporto sprecate** (`wasted`): Helping Hand se il compagno non attacca, Follow Me per un compagno già dietro Protect.
+- **Helping Hand che dà il KO** (`helped`): vale quanto due attacchi che insieme fanno KO; molto meno se il bersaglio può ancora proteggersi.
+
+| Misura contro la versione precedente | Risultato |
+|---|---|
+| Fast-Sim | 50,2% su 2000 (+-2,2): pari |
+| Deep-Sim | 50,4% su 560 (+-4,2): pari |
+| Tempo di Deep-Sim | da 4,6 a 5,5 secondi per partita su un processo |
+| Fughe | nessuna: 91 decisioni Deep-Sim, 296 Fast-Sim |
+| Posizioni storiche (17) | come prima, Deep-Sim 73-74% |
+
+Posizioni nuove, Deep-Sim: Protect + Psychic con Heatran 0% -> 55%, con Rillaboom 0% -> 35%, Close Combat + Helping Hand su Heatran 0% -> 50%,
+chiudere Salamence 75%, colpire Raichu 100%. Hanno guidato i cambi: mostrano che l'IA fa quella giocata, non che vinca di più.
+La posizione del turno 1 giocata fino in fondo (160 partite per mossa, versione di prima): con Deep-Sim Protect + Psychic 25 vittorie, attacco subito 11;
+con Fast-Sim il contrario. È un indizio, non una prova.
+**Limiti**: Fast-Sim non fa la giocata di attesa, perché guarda solo il turno presente. Le letture a più livelli restano fuori per decisione dell'utente.
+
+### Confronto con l'IA di partenza, velocità, due turni (24/12/2026)
+**Tutto il lavoro sul piano partita insieme**, contro l'IA di prima del 22/12/2026 (che vedeva i back avversari): Deep-Sim **61,1%** su 1120 (+-3,0),
+Fast-Sim **56,3%** su 2000 (+-2,2). Due supporti in lead 1 contro 43, miglior attaccante vivo alla fine 409 contro 229. Sono partite tra due IA.
+
+**Tempo di Deep-Sim: da 5,3 a 2,4 secondi per partita su un processo.** Metà del tempo andava nella ricerca, a ogni evento, di quali abilità, strumenti e stati reagiscono:
+- `fasterEvents` (fondo di `ai.js`) sostituisce dall'esterno `findEventHandlers` e `findPokemonEventHandlers` di Showdown: i nomi degli eventi si
+  costruiscono una volta, e un nome che nessun dato contiene non si cerca. Il file del motore non cambia. Il supervisore ha confrontato 2,69 milioni di
+  chiamate col motore originale: 0 differenze. Se si aggiorna Showdown, rifare questa prova;
+- `restore` tocca un oggetto solo se è cambiato; `quickSwitches` usa la memoria delle stime.
+
+Stesse partite mossa per mossa della versione lenta: 24 Deep-Sim e 60 Fast-Sim su matchup diversi.
+
+**Due errori di calcolo corretti** (forza pari: il primo 50,3% su 2240 Deep-Sim, +-2,1; il secondo 49,8% su 560, +-4,2, e 50,0% su 2000 Fast-Sim): nella corsa di `evaluate` Dragon Energy, Eruption e Water Spout calano con i PS; la
+memoria delle stime distingue i KO del lato (Last Respects era sbagliata in 43 stime su 105.886, fino all'87% dei PS) e i PS bassi (Blaze, Torrent).
+
+**Provato e scartato**
+- *Piano su due turni*: seconda tabella risolta per le giocate finaliste. Encore 0%, Taunt su Trick Room 0%, doppio Protect 20%, Sneasler Protect 40% invece di 55%
+  (10 prove ciascuna), a un costo di tempo molto più alto.
+- *Chi risponde a chi* tra i vivi, panchina compresa, in `evaluate`: peso stimato su 598 partite, guadagno di previsione minimo; 50,3% su 2240 e 50,0% su 2000.
+
+**Arbitro**: quando l'IA non fa la giocata «giusta», si forza ognuna delle due e Deep-Sim gioca fino in fondo da entrambi i lati (300 partite l'una).
+Encore su Garchomp 68% contro 43%: sbaglia l'IA. Doppio Protect a fine Trick Room 11% contro 2%: sbaglia l'IA. Protect + Taunt su Farigiraf 11%
+contro 34%: aveva ragione l'IA, e l'utente ha cambiato la risposta (la posizione passa da 0% a 90% per questo, non per un miglioramento).
+**Limite**: Encore resta a 0%. La differenza si vede dopo 5-6 turni di Protect e scambi, la valutazione ne vede due.
+
+### Il piano nella pagina (24/12/2026)
+`VGCAI.matchPlan` traduce `gamePlans` in dati per il riquadro «Piano partita»: piano A, piano B (un altro finisher) e compiti di ognuno dei 4.
+Il worker lo chiede a fine simulazione (`plansOf`, campo `plan` del risultato: [mio, suo]) per i 4 portati più spesso, col finisher per cui
+l'IA ha giocato più volte quei 4 (`finisher` di `playOne`; con lead e back fissati, il piano col punteggio migliore). Contro i 6 avversari, o i suoi 4 se
+fissati. Costa pochi millesimi, non gioca partite e non cambia quelle giocate (60 Fast-Sim identiche a prima). È una stima: la pagina lo dice.
+`a.fin` dice come vince chi chiude (mosse contro chi batte, chi supera solo grazie al piano, a chi serve il meteo, Intimidate, Fake Out che fallisce): `planSteps` di `index.html`
+ne scrive Inizio, Ostacoli, Chiusura e, per l'avversario, Come fermarlo. Le frasi si cambiano li; i dati in `matchPlan`.
+Il piano B si calcola con gli altri tre, senza chi è caduto. **Limite aperto in `gamePlans`** (trovato dal supervisore): Rage Powder vi conta come copertura anche
+contro Erba, Overcoat e Safety Goggles, che la ignorano (82 coperture su 329). Il riquadro le toglie; correggerlo nell'IA cambia le partite e va misurato.
+
+### La partita persa della flowchart (24/12/2026)
+Richiesta dell'utente: non più la media delle sconfitte, ma una partita vera in cui il piano dell'avversario toglie i miei Pokémon chiave. `pickLoss` in `worker.js`:
+- **Pokémon chiave**: chi chiude nel mio piano, più al massimo due dei miei 4 che chi chiude per lui non batte (`obs` del suo piano);
+- **scelta**: prima le sconfitte in cui il suo finisher è vivo alla fine e un mio Pokémon chiave è tra i primi due KO (`ok`); poi conta quanto presto cadono i
+  Pokémon chiave, il suo controllo della velocità, i 4 portati di solito, la durata tipica. Se nessuna sconfitta è `ok` la pagina dice «la più vicina al piano»;
+- `flow` di `runner.js` segna i KO senza mossa (meteo, contraccolpo, Life Orb): lì la pagina non nomina una mossa.
+Prova: 42 coppie di top team, 20 partite Fast-Sim: una sconfitta scelta ovunque ce n'era una; partite identiche a prima (60 su 60, log compreso). Circa 5 KB senza il log.
+`strat` e `keys` (strategie e turni chiave) si calcolano e si salvano ancora, ma la pagina non li mostra più.
+
+### Banco di prova strategico (dal 22/12/2026)
+In `bench/`, solo Node e sviluppo:
+- `positions.cjs`: 17 posizioni con risposta nota (3 dal video di Xephyr), premesse controllate sul motore. Dice quanto spesso l'IA da la
+  risposta giusta. Le risposte sono giudizi di gioco: **vanno riviste dall'utente**;
+  Le stesse posizioni in italiano, da leggere e correggere: `--cards docs/posizioni-di-prova.md`;
+- `plans.cjs`: i piani partita in italiano;
+- `replays.cjs`: confronto coi giocatori veri. `--get N` scarica con calma i replay pubblici in `tools/.cache/replays` (mai pubblicati);
+- `leads.cjs`: `preview` (lead scelti, quota di doppi supporti) e `table` (resa di ogni coppia forzata);
+- `metrics.cjs`: `lead:`, `plan:` (turni di Tailwind e Trick Room usati per attaccare), `best:` (miglior attaccante vivo alla fine);
+- `lib.cjs`: motore, top team, thread. `ab.cjs` ora gioca tutte le partite di una coppia di team nello stesso thread.
+
+Riferimento, 20 prove per posizione (23/12/2026, dopo la fase 4):
+```
+posizione                             Fast-Sim  Deep-Sim
+v1-nega-trick-room                         0%       0%  
+v2-ultimo-turno-tr                        80%       0%  
+v3-togli-la-rimonta                       70%      35%  
+fine-tailwind-avversario                   5%      90%  
+usa-il-tuo-tailwind                      100%      90%  
+doppio-ko                                100%     100%  
+fake-out-sul-setter                       85%     100%  
+niente-fake-out-nel-terreno              100%     100%  
+niente-sucker-punch-con-armor-tail       100%     100%  
+follow-me-per-il-setup                     0%      70%  
+non-rimettere-tailwind                   100%     100%  
+tailwind-per-ribaltare                     5%      95%  
+encore-su-protect                          0%       5%  
+niente-prankster-sul-buio                100%     100%  
+salva-chi-chiude                          80%      80%  
+trick-room-se-lenti                       35%      85%  
+non-chiudere-la-mia-tr                   100%     100%  
+media                                     62%      74%   (17 posizioni, 20 prove ciascuna)
+```
+
 ## Copertura delle meccaniche (18/12/2026)
 Due livelli. Il **motore** di Showdown applica tutte le regole di Champions: abilità, strumenti, Mega (una per partita),
 stati, meteo, campi, schermi, Tailwind, Trick Room, priorità. Su questo non c'è niente da modellare. L'**IA** invece decide
@@ -384,8 +660,8 @@ Ogni turno stima i danni con la formula del simulatore stesso (roll medio, senza
 azione (danno, KO, precisione, ordine di turno, minaccia subita, mosse di supporto: Protect, Fake Out, Tailwind,
 Trick Room, Helping Hand, Follow Me, Encore...), valuta le coppie di azioni dei due Pokémon ed estrae una scelta con
 softmax: le scelte forti sono probabili, non certe. Al team preview sceglie 4 su 6 per matchup (una sola Mega, o
-nessuna se conviene la forma base) e la coppia di lead. Vede solo ciò che vedrebbe un giocatore con open team sheet: non legge la scelta
-dell'avversario nel turno.
+nessuna se conviene la forma base) e la coppia di lead. Non legge la scelta dell'avversario nel turno, né, dal
+23/12/2026, i back non ancora entrati (sezione «I back dell'avversario»).
 
 Limiti noti (nella versione 1 da sola): non prevede il Protect avversario, cambia Pokémon solo se in pericolo, non pianifica oltre il turno
 corrente, valuta le Mega prima di megaevolvere. I risultati sono **stime di partite tra due IA**, non tra giocatori:

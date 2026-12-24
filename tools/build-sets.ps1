@@ -7,6 +7,9 @@
 # Output schema (data/sets.json):
 #   updated (ISO UTC), species: { id: { sp:[hp,atk,def,spa,spd,spe], nat, u (% of the published sets), n (sets) } }
 #   Megas use the id of their base form.
+#   ph / sc (optional): { sp, nat, n } the most played spread among the sets with only physical / only special attacks,
+#   when it is not the main one: Garchomp is played physical, Mega Garchomp special (both under garchomp). Who reads the
+#   file looks at the moves of the set first.
 param(
   [string]$tournaments = (Join-Path (Split-Path $PSScriptRoot -Parent) 'data\tournaments.json'),
   [string]$champ = (Join-Path (Split-Path $PSScriptRoot -Parent) 'data\champions.json'),
@@ -18,7 +21,18 @@ $T = [IO.File]::ReadAllText($tournaments, $utf8) | ConvertFrom-Json
 $C = [IO.File]::ReadAllText($champ, $utf8) | ConvertFrom-Json
 function BaseId($id) { $s = $C.species.$id; if ($s -and $s[8]) { return $s[8] } else { return $id } }
 
-# species -> spread "a,b,c,d,e,f" -> {n, nat: {name: n}}
+function StyleOf($mv) {
+  $ph = 0; $sc = 0
+  foreach ($m in @($mv)) { $x = $C.moves.$m; if ($x) { if ($x[2] -eq 'Ph') { $ph++ } elseif ($x[2] -eq 'Sp') { $sc++ } } }
+  if ($ph -and -not $sc) { 'ph' } elseif ($sc -and -not $ph) { 'sc' } else { '' }
+}
+# the most played spread of a table and its most played nature
+function TopSpread($tab) {
+  $top = $tab.GetEnumerator() | Sort-Object @{ e = { $_.Value.n }; Descending = $true }, @{ e = { $_.Key } } | Select-Object -First 1
+  $nat = $top.Value.nat.GetEnumerator() | Sort-Object @{ e = { $_.Value }; Descending = $true }, @{ e = { $_.Key } } | Select-Object -First 1
+  @{ key = $top.Key; n = $top.Value.n; sp = @($top.Key -split ',' | ForEach-Object { [int]$_ }); nat = $(if ($nat) { [string]$nat.Key } else { 'Hardy' }) }
+}
+# species (or species|ph, species|sc) -> spread "a,b,c,d,e,f" -> {n, nat: {name: n}}
 $by = @{}
 $seen = @{}
 foreach ($t in @($T.teams)) {
@@ -32,25 +46,25 @@ foreach ($t in @($T.teams)) {
     $k = "$($t.who)|$id|$($sp -join ',')"
     if ($seen.ContainsKey($k)) { continue }
     $seen[$k] = 1
-    if (-not $by.ContainsKey($id)) { $by[$id] = @{} }
-    $key = $sp -join ','
-    if (-not $by[$id].ContainsKey($key)) { $by[$id][$key] = @{ n = 0; nat = @{} } }
-    $e = $by[$id][$key]; $e.n++
-    $nat = [string]$s.nat
-    if ($nat) { $e.nat[$nat] = 1 + [int]$e.nat[$nat] }
+    $key = $sp -join ','; $nat = [string]$s.nat; $style = StyleOf $s.mv
+    foreach ($g in @($id) + $(if ($style) { "$id|$style" } else { @() })) {
+      if (-not $by.ContainsKey($g)) { $by[$g] = @{} }
+      if (-not $by[$g].ContainsKey($key)) { $by[$g][$key] = @{ n = 0; nat = @{} } }
+      $e = $by[$g][$key]; $e.n++
+      if ($nat) { $e.nat[$nat] = 1 + [int]$e.nat[$nat] }
+    }
   }
 }
 
 $res = [ordered]@{}
-foreach ($id in ($by.Keys | Sort-Object)) {
+foreach ($id in ($by.Keys | Where-Object { $_ -notlike '*|*' } | Sort-Object)) {
   $all = ($by[$id].Values | ForEach-Object { $_.n } | Measure-Object -Sum).Sum
-  $top = $by[$id].GetEnumerator() | Sort-Object @{ e = { $_.Value.n }; Descending = $true }, @{ e = { $_.Key } } | Select-Object -First 1
-  $nat = $top.Value.nat.GetEnumerator() | Sort-Object @{ e = { $_.Value }; Descending = $true }, @{ e = { $_.Key } } | Select-Object -First 1
-  $res[$id] = [ordered]@{
-    sp = @($top.Key -split ',' | ForEach-Object { [int]$_ })
-    nat = $(if ($nat) { [string]$nat.Key } else { 'Hardy' })
-    u = [math]::Round(100 * $top.Value.n / $all, 1)
-    n = [int]$all
+  $top = TopSpread $by[$id]
+  $res[$id] = [ordered]@{ sp = $top.sp; nat = $top.nat; u = [math]::Round(100 * $top.n / $all, 1); n = [int]$all }
+  foreach ($style in 'ph', 'sc') {
+    if (-not $by.ContainsKey("$id|$style")) { continue }
+    $x = TopSpread $by["$id|$style"]
+    if ($x.key -ne $top.key) { $res[$id][$style] = [ordered]@{ sp = $x.sp; nat = $x.nat; n = [int]$x.n } }
   }
 }
 $o = [ordered]@{ updated = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); species = $res }

@@ -66,9 +66,13 @@
     s.copies = OBJS.map(k => Object.assign({}, p[k])); // ...and its contents
     return s;
   }
+  function same(o, c) { // same keys in the same order, same values: nothing to put back (deleting keys makes an object slow for good)
+    const a = Object.keys(o), b = Object.keys(c);
+    return a.length === b.length && a.every((k, i) => k === b[i] && o[k] === c[k]);
+  }
   function restore(p, s) {
     for (const k of FLAGS) p[k] = s[k];
-    OBJS.forEach((k, i) => { const o = s[k]; for (const x of Object.keys(o)) delete o[x]; Object.assign(o, s.copies[i]); p[k] = o; });
+    OBJS.forEach((k, i) => { const o = s[k]; if (same(o, s.copies[i])) { p[k] = o; return; } for (const x of Object.keys(o)) delete o[x]; Object.assign(o, s.copies[i]); p[k] = o; });
   }
 
   function hitsOf(move, src) {
@@ -88,7 +92,7 @@
     const f = b.field;
     let s = f.weather + '/' + f.terrain + '/' + Object.keys(f.pseudoWeather).join(',');
     for (const side of b.sides) {
-      s += '#' + Object.keys(side.sideConditions).join(',');
+      s += '#' + side.totalFainted + Object.keys(side.sideConditions).join(','); // the fallen count for Last Respects
       // partners matter only through their species and ability (Friend Guard, Power Spot, Ruin abilities...)
       for (const p of side.active) s += ';' + (alive(p) ? p.species.id + ',' + p.ability : '-');
     }
@@ -96,7 +100,7 @@
   }
   function monSig(p) {
     const bo = p.boosts;
-    return p.side.n + '' + p.position + p.species.id + ',' + p.ability + ',' + p.item + ',' + p.status + ',' + (p.hp === p.maxhp ? 'F' : '') + ','
+    return p.side.n + '' + p.position + p.species.id + ',' + p.ability + ',' + p.item + ',' + p.status + ',' + (p.hp === p.maxhp ? 'F' : p.hp * 3 <= p.maxhp ? 'L' : p.hp * 2 <= p.maxhp ? 'H' : '') + (p.abilityState.fallen || '') + ','
       + bo.atk + bo.def + bo.spa + bo.spd + bo.spe + bo.accuracy + bo.evasion + ',' + Object.keys(p.volatiles).join('.');
   }
   function estimate(battle, src, tgt, moveId, spread) {
@@ -111,7 +115,16 @@
     }
     return v;
   }
-  function estimateRaw(battle, src, tgt, moveId, spread) {
+  // The engine switches off the ability and the item of a Pokemon that is not on the field (ignoringAbility, ignoringItem),
+  // so an estimate at team preview or for the bench would miss Life Orb, No Guard, Aerilate, Assault Vest... Estimates
+  // always answer "if both were on the field".
+  function onField(src, tgt, fn) {
+    const a = src.isActive, b = tgt ? tgt.isActive : false;
+    src.isActive = true; if (tgt) tgt.isActive = true;
+    try { return fn(); } finally { src.isActive = a; if (tgt) tgt.isActive = b; }
+  }
+  function estimateRaw(battle, src, tgt, moveId, spread) { return onField(src, tgt, () => estimateNow(battle, src, tgt, moveId, spread)); }
+  function estimateNow(battle, src, tgt, moveId, spread) {
     const dexMove = battle.dex.moves.get(moveId);
     if (!dexMove.exists || dexMove.category === 'Status') return 0;
     const saveS = snapshot(src), saveT = snapshot(tgt);
@@ -200,7 +213,8 @@
     return type;
   }
 
-  function accuracyOf(battle, src, tgt, dexMove) {
+  function accuracyOf(battle, src, tgt, dexMove) { return dexMove.accuracy === true ? 1 : onField(src, tgt, () => accuracyNow(battle, src, tgt, dexMove)); }
+  function accuracyNow(battle, src, tgt, dexMove) {
     if (dexMove.accuracy === true) return 1;
     if (src.hasAbility('noguard') || (tgt && tgt.hasAbility('noguard'))) return 1;
     let acc = dexMove.accuracy / 100;
@@ -257,7 +271,7 @@
       if (m.id === 'fakeout' && foe.activeMoveActions > 0) continue;
       let d = estimate(battle, foe, p, m.id, isSpread(m, battle, foe) && battle.gameType === 'doubles');
       d *= accuracyOf(battle, foe, p, m);
-      if (blockedByTerrain(battle, foe, p, m)) d = 0;
+      if (priorityBlocked(battle, foe, p, m)) d = 0;
       if (d > 0 && redirector(battle, foe, p, m)) d = 0; // pulled by Lightning Rod / Storm Drain on the field
       if (d > best.dmg) best = { dmg: d, id: m.id, pr: priorityOf(battle, foe, m) };
     }
@@ -268,8 +282,13 @@
     return m.target === 'allAdjacentFoes' || m.target === 'allAdjacent'
       || (!!battle && m.id === 'expandingforce' && battle.field.isTerrain('psychicterrain') && src.isGrounded());
   }
-  function blockedByTerrain(battle, src, tgt, m) {
-    return battle.field.isTerrain('psychicterrain') && tgt.isGrounded() && !tgt.isAlly(src) && priorityOf(battle, src, m) > 0;
+  // Priority moves that never reach a foe: Psychic Terrain (on the ground), Armor Tail and the like (the whole side).
+  const NO_PRIORITY = new Set(['armortail', 'dazzling', 'queenlymajesty']);
+  const MOLD = new Set(['moldbreaker', 'teravolt', 'turboblaze']);
+  function priorityBlocked(battle, src, tgt, m) {
+    if (tgt.isAlly(src) || priorityOf(battle, src, m) <= 0) return false;
+    if (battle.field.isTerrain('psychicterrain') && tgt.isGrounded()) return true;
+    return !MOLD.has(src.ability) && tgt.side.active.some(q => alive(q) && NO_PRIORITY.has(q.ability));
   }
   // The Pokemon on the field (not src, not tgt) whose Lightning Rod / Storm Drain pulls src's single-target move m
   // aimed at tgt, or null. Partners redirect too: a Lightning Rod beside the attacker pulls its own partner's move.
@@ -288,11 +307,11 @@
   // Expected damage on p this turn from the active foes (the most dangerous foe fully, the other at half).
   function threatOn(battle, p, foes) {
     const hits = foes.filter(alive).map(f => {
-      const h = bestHit(battle, f, p);
+      const h = Object.assign(bestHit(battle, f, p), { src: f });
       // a foe that can still Mega Evolve hits mostly as its Mega (Pixilate, Drought, Mega stats)
       if (!f.isActive || !megaOf(battle, f)) return h;
       const hm = withMegas(battle, [f], () => bestHit(battle, f, p));
-      return Object.assign({}, hm, { dmg: MEGA_P * hm.dmg + (1 - MEGA_P) * h.dmg });
+      return Object.assign({}, hm, { src: f, dmg: MEGA_P * hm.dmg + (1 - MEGA_P) * h.dmg });
     }).sort((a, b) => b.dmg - a.dmg);
     if (!hits.length) return { dmg: 0, first: null };
     return { dmg: hits[0].dmg + (hits[1] ? hits[1].dmg * 0.5 : 0), top: hits[0] };
@@ -330,13 +349,13 @@
     let score = 0; const kills = []; const dealt = [];
     for (const t of targets) {
       let d = estimate(battle, me, t, m.id, spread);
-      if (blockedByTerrain(battle, me, t, m)) d = 0;
+      if (priorityBlocked(battle, me, t, m)) d = 0;
       let acc = accuracyOf(battle, me, t, m);
       // a foe that can still Mega Evolve does it before the moves: its Mega's ability, types and stats count most
       // (Delphox: Levitate against Ground moves, Mega Clefable: Magic Bounce...)
       const tm = !t.isAlly(me) && t.isActive ? megaOf(battle, t) : null;
       if (tm) {
-        const [dm, am] = withMegas(battle, [t], () => [blockedByTerrain(battle, me, t, m) ? 0 : estimate(battle, me, t, m.id, spread), accuracyOf(battle, me, t, m)]);
+        const [dm, am] = withMegas(battle, [t], () => [priorityBlocked(battle, me, t, m) ? 0 : estimate(battle, me, t, m.id, spread), accuracyOf(battle, me, t, m)]);
         d = MEGA_P * dm + (1 - MEGA_P) * d; acc = MEGA_P * am + (1 - MEGA_P) * acc;
       }
       const frac = Math.min(1, d / Math.max(1, t.hp));
@@ -346,7 +365,7 @@
       v *= acc;
       if (t.isAlly(me)) v = -1.3 * v; // hitting the partner
       score += v;
-      dealt.push({ t, d: d * acc });
+      dealt.push({ t, d: d * acc, full: d });
     }
     // recoil / Life Orb / self drops: small penalty
     if (m.recoil || m.id === 'woodhammer' || m.id === 'bravebird' || m.id === 'flareblitz') score -= 6;
@@ -474,8 +493,16 @@
     return Math.min(30, v);
   }
 
+  // A status move aimed at a foe that the game would make fail whatever it does: Prankster on a Dark type, Good as Gold,
+  // Magic Bounce (it comes back), a priority move that is blocked.
+  function statusFails(battle, me, t, m) {
+    if (me.ability === 'prankster' && t.hasType('Dark')) return true;
+    if (!MOLD.has(me.ability) && me.ability !== 'myceliummight' && (t.ability === 'goodasgold' || (t.ability === 'magicbounce' && m.flags && m.flags.reflectable))) return true;
+    return priorityBlocked(battle, me, t, m);
+  }
   function scoreStatus(ctx, m, targetLoc) {
     const { battle, side, me, ally, foes } = ctx;
+    if (targetLoc > 0 && alive(foes[targetLoc - 1]) && statusFails(battle, me, foes[targetLoc - 1], m)) return { score: -20 };
     const th = ctx.threat.get(me) || { dmg: 0 };
     const hpFrac = me.hp / me.maxhp;
     const threatened = th.dmg / Math.max(1, me.hp);
@@ -527,7 +554,12 @@
       if (!alive(ally)) return { score: -10 };
       const tha = ctx.threat.get(ally) || { dmg: 0 };
       const allyDanger = tha.dmg / Math.max(1, ally.hp);
-      return { score: allyDanger >= 1 ? (threatened < 1 ? 45 : 15) : allyDanger > 0.5 ? 18 : 4 };
+      if (allyDanger < 1) return { score: allyDanger > 0.5 ? 18 : 4 };
+      // together the foes may knock me out: still good when I take the hit meant for the partner
+      if (tha.top && tha.top.id && isSpread(battle.dex.moves.get(tha.top.id), battle, tha.top.src)) return { score: 6 }; // spread moves are not redirected
+      const top = tha.top && tha.top.id ? estimate(battle, tha.top.src, me, tha.top.id, false) : me.hp;
+      if (threatened < 1) return { score: 45 };
+      return { score: top < me.hp ? 30 : 24 }; // 24: still a candidate (TACTICS), the table decides if the trade is good
     }
     if (id === 'encore') {
       const t = foes[targetLoc - 1];
@@ -612,7 +644,7 @@
         if (first && f.activeMoveActions > 0) continue;
         let v = 0;
         for (const p of mine) {
-          if (blockedByTerrain(battle, f, p, m)) continue;
+          if (priorityBlocked(battle, f, p, m)) continue;
           const d = estimate(battle, f, p, m.id, wide && battle.gameType === 'doubles') * accuracyOf(battle, f, p, m);
           const frac = Math.min(1, d / Math.max(1, p.hp));
           let x = frac * 40 + (d >= p.hp ? 20 : 0);
@@ -824,7 +856,7 @@
           r = scoreDamaging(ctx, m, loc);
           if (m.id === 'fakeout') {
             const t = foes[loc - 1];
-            const immune = !alive(t) || t.hasType('Ghost') || t.hasAbility(['innerfocus', 'shielddust']) || blockedByTerrain(battle, me, t, m);
+            const immune = !alive(t) || t.hasType('Ghost') || t.hasAbility(['innerfocus', 'shielddust']) || priorityBlocked(battle, me, t, m);
             const th = alive(t) ? Math.max(...ctx.mine.filter(alive).map(p => Math.min(1, bestHit(battle, t, p).dmg / p.hp))) : 0;
             r.score += immune ? -20 : 25 + 30 * th;
           }
@@ -1191,6 +1223,21 @@
     return { battle, side, mine, foes, threat, bench, turn: battle.turn };
   }
 
+  // A support move that the partner's action makes useless: Helping Hand without an attack to help, Follow Me / Rage Powder
+  // for a partner that is already behind Protect.
+  function wasted(battle, a, b) {
+    if (a.id === 'helpinghand') return b.kind !== 'move' ? 20 : battle.dex.moves.get(b.id).category === 'Status' ? 30 : 0;
+    return REDIRECT_MOVES.has(a.id) && PROTECT.has(b.id) ? 30 : 0;
+  }
+
+  // Helping Hand (x1.5) that turns the partner's hit into a KO: worth as much as two attacks that KO together, and the foe
+  // falls before it can move if the partner is faster. Less against a foe that can still Protect: both actions would be lost.
+  function helped(side, a, b) {
+    if (a.id !== 'helpinghand') return 0;
+    return Math.max(0, ...(b.dealt || []).filter(x => x.t.side !== side && x.full < x.t.hp && x.full * 1.5 >= x.t.hp)
+      .map(x => !x.t.volatiles.stall && x.t.moveSlots.some(s => PROTECT.has(s.id) && s.pp > 0) ? 10 : 35));
+  }
+
   // Scored pairs of actions of the two active Pokemon, best first, each with its choice string.
   // wide: also keep Protect and voluntary switches for every slot (candidates of the search).
   function scoredPairs(battle, side, wide) {
@@ -1204,6 +1251,7 @@
       let acts = actionsFor(ctx, i, req).sort((a, b) => b.score - a.score);
       if (wide) {
         const keep = acts.slice(0, 5);
+        for (const x of acts) if (TACTICS.has(x.id) && x.score >= 24 && !keep.includes(x)) keep.push(x);
         const prot = acts.find(a => PROTECT.has(a.id));
         if (prot && !keep.includes(prot)) keep.push(prot);
         const ar = req.active[i];
@@ -1229,8 +1277,7 @@
           else if (x.d + y.d >= x.t.hp) s += 35;
         }
       }
-      if (a.id === 'helpinghand' && b.kind !== 'move') s -= 20;
-      if (b.id === 'helpinghand' && a.kind !== 'move') s -= 20;
+      s += helped(side, a, b) + helped(side, b, a) - wasted(battle, a, b) - wasted(battle, b, a);
       pairs.push({ a, b, s, choice: pairChoice(side, req, a, b, megaI), megaI });
     }
     return pairs.sort((x, y) => y.s - x.s);
@@ -1260,6 +1307,8 @@
 
   function chooseMoves(battle, side, rnd, opts) {
     if (opts && opts.mode === 'search') return searchMoves(battle, side, rnd, opts);
+    const hide = opts && opts.hide !== undefined ? opts.hide : 1;
+    if (hide) return withBack(battle, side, scenarios(battle, side, hide)[0].back, () => chooseMoves(battle, side, rnd, Object.assign({}, opts, { hide: 0 })));
     const req = side.activeRequest;
     const ctx0 = context(battle, side);
     const per = [];
@@ -1283,8 +1332,7 @@
           else if (x.d + y.d >= x.t.hp) s += 35; // double target for the KO
         }
       }
-      if (a.id === 'helpinghand' && b.kind !== 'move') s -= 20;
-      if (b.id === 'helpinghand' && a.kind !== 'move') s -= 20;
+      s += helped(side, a, b) + helped(side, b, a) - wasted(battle, a, b) - wasted(battle, b, a);
       pairs.push({ a, b, s });
     }
     const pick = softmaxPick(pairs, p => p.s, (opts && opts.temperature) || 9, rnd);
@@ -1302,7 +1350,7 @@
   // that is what makes it Protect when the foe will hit, attack into a predictable Protect less often, etc.
   // The idea (candidates x replies table, engine stepping, regret matching) follows the search of the mikumiku bot
   // described by its author; the code is ours.
-  const SEARCH_DEFAULTS = { mode: 'search', depth: 1, race: 2, width: 5, iters: 400, seeds: 1, alive: 0.35, blend: 0.65, plan: 1 };
+  const SEARCH_DEFAULTS = { mode: 'search', depth: 1, race: 2, width: 5, iters: 400, seeds: 1, alive: 0.35, blend: 0.65, plan: 1, roles: 1, hide: 1 };
 
   function snapshotJSON(battle) {
     const keep = battle.__vgcSearch;
@@ -1325,25 +1373,26 @@
     try { ok = c.choose(side.id, choice); } catch (e) { ok = false; }
     if (!ok) { try { side.clearChoice(); side.autoChoose(); } catch (e) { /* engine will refuse */ } }
   }
+  // Battle.choose plays the turn by itself as soon as the last side has chosen: usually there is nothing left to commit
+  // (and allChoicesDone() already speaks of the next request, so its answer says nothing about the turn just played).
   function commit(c) {
-    if (!c.allChoicesDone()) return false;
+    if (c.ended || !c.allChoicesDone()) return;
     try { c.commitChoices(); } catch (e) { if (!c.ended) throw e; }
-    return true;
   }
   // Forced switches of both sides with the quick choice, until a move request or the end.
   function settle(c, rnd) {
     for (let g = 0; g < 4 && !c.ended && c.requestState === 'switch'; g++) {
       for (const s of c.sides) {
         const r = s.activeRequest;
-        if (!r || r.wait || s.isChoiceDone()) continue;
+        if (!r || !r.forceSwitch || s.isChoiceDone()) continue; // the first side's choice may already have closed the request
         safeChoose(c, s, quickSwitches(c, s));
       }
-      if (!commit(c)) break;
+      commit(c);
     }
   }
   function playTurn(c, choices, rnd) {
     c.sides.forEach((s, i) => { const r = s.activeRequest; if (r && !r.wait && !s.isChoiceDone()) safeChoose(c, s, choices[i]); });
-    if (!commit(c)) return;
+    commit(c);
     settle(c, rnd);
   }
   function quickMoves(c, s) {
@@ -1351,8 +1400,9 @@
     return pairs.length ? pairs[0].choice : 'default';
   }
   function quickSwitches(c, s) {
-    const req = s.activeRequest, foes = s.foe.active.filter(alive), used = new Set();
-    return req.forceSwitch.map(must => {
+    const req = s.activeRequest, foes = s.foe.active.filter(alive), used = new Set(), own = c.__sig;
+    c.__sig = fieldSig(c);
+    try { return req.forceSwitch.map(must => {
       if (!must) return 'pass';
       let best = null, bs = -1e9;
       for (const p of s.pokemon) {
@@ -1363,23 +1413,83 @@
       if (!best) return 'pass';
       used.add(best);
       return 'switch ' + switchIndex(s, best);
-    }).join(', ');
+    }).join(', '); } finally { if (own === undefined) delete c.__sig; else c.__sig = own; }
   }
 
   // Score of the position for side 0, about -1..+1 (a won battle +-2).
   // Material now and after a damage race of `race` turns between the active Pokemon: every active Pokemon uses its
   // best move (simulator damage with the current boosts, abilities, items, weather, terrain, screens), in speed order
   // with Tailwind / Trick Room / paralysis / priority; asleep or frozen Pokemon do not move; KOs are removed.
+  // ---------- the plan during the battle ----------
+  // Who matters now, from the Pokemon still alive and their HP: for each side the finisher (it wins most duels, and what it
+  // cannot beat a team-mate can remove), its obstacles, and who alone can remove one. Redone every turn, so when the finisher
+  // falls or a foe shows its Mega the plan changes by itself. The plan chosen at team preview keeps an edge, but only in the
+  // eyes of the side that chose it: the other side's table does not have it.
+  // Returns, per side that looks, Map(whoKey -> weight in evaluate): the weights of the living average 1.
+  const ROLE = { finisher: 0.4, only: 0.25, obstacle: 0.25, keep: 0.6 };
+  function rolesNow(battle, si, mineLook, D) {
+    const side = battle.sides[si], M = side.pokemon.filter(alive), Q = side.foe.pokemon.filter(alive);
+    const g = mineLook && GAME_PLAN.get(side), planned = g && g.pKey;
+    let best = null;
+    M.forEach((p, i) => {
+      let s = whoKey(p) === planned ? ROLE.keep : 0; const obs = [];
+      Q.forEach((q, j) => {
+        if (D[i][j] > 0) { s += D[i][j]; return; }
+        const by = M.filter((x, k) => k !== i && D[k][j] > PLAN.answer);
+        obs.push({ q, by }); s += by.length ? PLAN.remove * Math.max(...by.map(x => D[M.indexOf(x)][j])) : Math.min(-0.2, D[i][j]);
+      });
+      if (!best || s > best.s) best = { p, s, obs };
+    });
+    return best;
+  }
+  function duelsNow(battle) {
+    const S = battle.sides.map(s => s.pokemon.filter(alive)), tr = battle.field.pseudoWeather.trickroom, slow = !!tr && (tr.duration || 1) > 2;
+    const own = battle.__sig; battle.__sig = fieldSig(battle);
+    try {
+      return withMegas(battle, S[0].concat(S[1]), () => {
+        battle.__sig = fieldSig(battle) + '|m';
+        const hit = (p, q) => { const h = bestHit(battle, p, q); return { f: Math.min(2, h.dmg / Math.max(1, q.hp)), pr: h.pr, id: h.id, sash: q.hp === q.maxhp && (q.item === 'focussash' || q.ability === 'sturdy') }; };
+        const spe = S.map(l => l.map(p => speedPlain(battle, p)));
+        const A = S[0].map(p => S[1].map(q => hit(p, q))), B = S[1].map(q => S[0].map(p => hit(q, p)));
+        const one = (a, b, x, y) => duel(a, b, a.pr !== b.pr ? a.pr > b.pr : slow ? x < y : x > y);
+        return [S[0].map((p, i) => S[1].map((q, j) => one(A[i][j], B[j][i], spe[0][i], spe[1][j]))), S[1].map((q, j) => S[0].map((p, i) => one(B[j][i], A[i][j], spe[1][j], spe[0][i])))];
+      });
+    } finally { if (own === undefined) delete battle.__sig; else battle.__sig = own; }
+  }
+  function whoKey(p) { return p.side.n + p.set.species; } // one of each species per team; nicknames may repeat
+  function planWeights(battle) {
+    const D = duelsNow(battle), key = whoKey;
+    return [0, 1].map(look => {
+      const w = new Map(), add = (p, v) => w.set(key(p), w.get(key(p)) + v);
+      for (const s of battle.sides) for (const p of s.pokemon) w.set(key(p), 1);
+      for (const si of [0, 1]) {
+        const g = rolesNow(battle, si, si === look, D[si]);
+        if (!g) continue;
+        add(g.p, ROLE.finisher);
+        const only = new Set();
+        for (const o of g.obs) { add(o.q, ROLE.obstacle); if (o.by.length === 1) only.add(o.by[0]); }
+        for (const p of only) add(p, ROLE.only);
+      }
+      for (const s of battle.sides) {
+        const l = s.pokemon.filter(alive), m = l.reduce((x, p) => x + w.get(key(p)), 0) / Math.max(1, l.length);
+        for (const p of l) w.set(key(p), w.get(key(p)) / m);
+      }
+      return w;
+    });
+  }
+  // With w.views (planWeights) the result is a pair, the position in the eyes of each side.
   function evaluate(b, race, w) {
+    const views = w && w.views;
     const ALIVE = w && w.alive !== undefined ? w.alive : 0.35, BLEND = w && w.blend !== undefined ? w.blend : 0.65;
-    if (b.ended) return b.winner === b.sides[0].name ? 2 : b.winner === b.sides[1].name ? -2 : 0;
+    if (b.ended) { const v = b.winner === b.sides[0].name ? 2 : b.winner === b.sides[1].name ? -2 : 0; return views ? [v, v] : v; }
     const PLAN = w && w.plan !== undefined ? w.plan : 1;
     const plan = PLAN ? PLAN * planTerm(b) / 4 : 0; // win conditions: weather, Tailwind, Trick Room turns left
     const hp = new Map();
     for (const s of b.sides) for (const p of s.pokemon) hp.set(p, alive(p) ? p.hp : 0);
-    const material = (s, h) => s.pokemon.reduce((t, p) => t + (h.get(p) > 0 ? ALIVE + (1 - ALIVE) * h.get(p) / p.maxhp : 0), 0);
-    const now = material(b.sides[0], hp) - material(b.sides[1], hp);
-    if (!race) return now / 4 + plan;
+    const material = (s, h, W) => s.pokemon.reduce((t, p) => t + (h.get(p) > 0 ? (W ? W.get(whoKey(p)) || 1 : 1) * (ALIVE + (1 - ALIVE) * h.get(p) / p.maxhp) : 0), 0);
+    const diff = W => material(b.sides[0], hp, W) - material(b.sides[1], hp, W);
+    const now = views ? views.map(diff) : diff();
+    if (!race) return views ? now.map(v => v / 4 + plan) : now / 4 + plan;
     const acts = b.sides[0].active.concat(b.sides[1].active).filter(alive);
     b.__sig = fieldSig(b);
     const plans = new Map();
@@ -1398,17 +1508,17 @@
         for (const t of targets) {
           const hits = t.map(f => {
             let d = estimate(b, a, f, m.id, spread) * accuracyOf(b, a, f, m);
-            if (blockedByTerrain(b, a, f, m)) d = 0;
+            if (priorityBlocked(b, a, f, m)) d = 0;
             if (!spread && d > 0 && redirector(b, a, f, m)) d = 0; // Lightning Rod / Storm Drain on the field
             return { f, d, own: f === mate };
           });
-          if (hits.some(x => x.d > 0 && !x.own)) opts.push({ pr, hits });
+          if (hits.some(x => x.d > 0 && !x.own)) opts.push({ pr, hits, fade: HP_POWER.has(m.id) }); // Dragon Energy, Eruption: weaker once hit
         }
       }
       plans.set(a, opts);
     }
     delete b.__sig;
-    const tr = !!b.field.pseudoWeather.trickroom;
+    const tr = !!b.field.pseudoWeather.trickroom, fade = (a, o) => o.fade ? hp.get(a) / a.hp : 1;
     for (let t = 0; t < race; t++) {
       const order = acts.filter(a => hp.get(a) > 0).map(a => {
         let best = null, bv = 0;
@@ -1416,7 +1526,7 @@
           let v = 0;
           for (const x of o.hits) {
             const left = hp.get(x.f); if (left <= 0) continue;
-            const d = Math.min(x.d, left), u = d / x.f.maxhp + (x.d >= left ? 0.5 : 0);
+            const full = x.d * fade(a, o), d = Math.min(full, left), u = d / x.f.maxhp + (full >= left ? 0.5 : 0);
             v += x.own ? -1.3 * u : u; // hitting the partner counts against
           }
           if (v > bv) { bv = v; best = o; }
@@ -1427,7 +1537,7 @@
       for (const { a, o } of order) {
         if (hp.get(a) <= 0) continue;
         if (a.status === 'slp' || a.status === 'frz') { if (t === 0) continue; }
-        const k = (a.status === 'par' ? 0.875 : 1) * (a.volatiles.confusion ? 0.67 : 1); // may hit itself instead
+        const k = (a.status === 'par' ? 0.875 : 1) * (a.volatiles.confusion ? 0.67 : 1) * fade(a, o); // may hit itself instead
         for (const x of o.hits) if (hp.get(x.f) > 0) hp.set(x.f, Math.max(0, hp.get(x.f) - x.d * k));
       }
       // end of turn: sandstorm, burn, poison, Salt Cure, Leech Seed, Leftovers / Black Sludge, Grassy Terrain
@@ -1436,8 +1546,8 @@
         if (h > 0) hp.set(a, Math.max(0, Math.min(a.maxhp, h + residualOf(b, a))));
       }
     }
-    const later = material(b.sides[0], hp) - material(b.sides[1], hp);
-    return ((1 - BLEND) * now + BLEND * later) / 4 + plan;
+    const end = (n, l) => ((1 - BLEND) * n + BLEND * l) / 4 + plan;
+    return views ? views.map((W, i) => end(now[i], diff(W))) : end(now, diff());
   }
 
   // HP an active Pokemon gains (+) or loses (-) at the end of a turn, as the engine does it (Champions: Salt Cure 1/16,
@@ -1487,6 +1597,22 @@
   }
   function seedFrom(rnd) { return [1, 2, 3, 4].map(() => Math.floor(rnd() * 0x10000)); }
 
+  const TACTICS = new Set(['taunt', 'encore', 'fakeout', 'followme', 'ragepowder', 'spotlight', 'disable', 'wideguard', 'quickguard']);
+  // The foe's speed control ends with this turn and it is the foe that profits from it.
+  function foeClockEnds(battle, side) {
+    const tw = side.foe.sideConditions.tailwind, tr = battle.field.pseudoWeather.trickroom;
+    if (tw && tw.duration === 1 && !side.sideConditions.tailwind) return true;
+    if (!tr || tr.duration !== 1) return false;
+    const avg = l => { const a = l.filter(alive); return a.reduce((t, p) => t + speedOf(p), 0) / Math.max(1, a.length); };
+    return avg(side.active) > avg(side.foe.active);
+  }
+  // How much better the best Pokemon of the bench would stand against the foes on the field than the one in slot i.
+  const SWITCH_NEED = 0.25;
+  function switchNeed(battle, side, i) {
+    const p = side.active[i], foes = side.foe.active.filter(alive), bench = side.pokemon.filter(q => alive(q) && !q.isActive);
+    if (!alive(p) || !bench.length || !foes.length) return -9;
+    return Math.max(...bench.map(q => matchup(battle, q, foes) + switchInValue(battle, q, foes) / 40)) - matchup(battle, p, foes);
+  }
   function candidatesOf(battle, side, width) {
     const pairs = scoredPairs(battle, side, true);
     const out = [], seen = new Set();
@@ -1496,12 +1622,36 @@
     // the team's plan (Tailwind, Trick Room, its weather...) is always tried when the quick scores say it helps
     add(pairs.find(p => [p.a, p.b].some(x => x && PLAN_MOVES.has(x.id) && x.score > 0)));
     top.slice(2).forEach(add);
-    // one of each kind the opponent must reckon with: Protect in each slot, a switch in each slot
-    for (let i = 0; i < 2; i++) {
-      const pick = k => k === 'protect' ? pairs.find(p => PROTECT.has((i ? p.b : p.a).id)) : pairs.find(p => (i ? p.b : p.a).kind === 'switch');
-      add(pick('protect')); add(pick('switch'));
+    // tactical answers, only when their own score says the moment is right (beyond width: they are rare): denying a move
+    // (Taunt, Encore, Fake Out), covering the partner (Follow Me), alone or with the partner on Protect; both on Protect
+    // when a Tailwind or Trick Room of the foe is about to run out
+    const extra = [], tac = x => x && TACTICS.has(x.id) && x.score >= 24;
+    const put = p => { if (p && !seen.has(p.choice) && extra.length < 4) { seen.add(p.choice); extra.push(p.choice); } };
+    const guard = x => x && PROTECT.has(x.id) && x.score >= 28;
+    // each tactical move once with the partner's best action, then once with the partner on Protect if it is in danger
+    for (const safe of [false, true]) {
+      const done = new Set();
+      for (const p of pairs) for (const [x, y] of [[p.a, p.b], [p.b, p.a]]) {
+        if (!tac(x) || done.has(x.slot + x.id) || (safe ? !guard(y) : PROTECT.has(y.id))) continue;
+        done.add(x.slot + x.id); put(p);
+      }
     }
+    if (foeClockEnds(battle, side)) put(pairs.find(p => PROTECT.has(p.a.id) && PROTECT.has(p.b.id) && p.a.score > 5 && p.b.score > 5));
+    // one of each kind the opponent must reckon with: Protect in each slot, a switch in each slot. The slot in the worse
+    // match-up comes first (Sneasler after Salamence's Intimidate), wherever it stands; the other one's switch is tried
+    // too, beyond width, when somebody on the bench would do better
+    const need = [0, 1].map(i => switchNeed(battle, side, i)), order = need[1] > need[0] ? [1, 0] : [0, 1];
+    const leave = i => pairs.find(p => (i ? p.b : p.a).kind === 'switch');
+    for (const i of order) { add(pairs.find(p => PROTECT.has((i ? p.b : p.a).id))); add(leave(i)); }
     pairs.forEach(add);
+    // Protect is always tried in both slots, beyond width too: without it every candidate may hold the same attack, and the
+    // table cannot answer a foe that is about to Protect (Sneasler's Close Combat into Heatran). Not right after a Protect.
+    for (const i of order) {
+      const p = side.active[i] && !side.active[i].volatiles.stall && pairs.find(q => PROTECT.has((i ? q.b : q.a).id));
+      if (p && !seen.has(p.choice)) { seen.add(p.choice); out.push(p.choice); }
+    }
+    for (const i of order) { const p = need[i] > SWITCH_NEED && leave(i); if (p && !seen.has(p.choice)) { seen.add(p.choice); out.push(p.choice); } }
+    out.push(...extra.filter(c => !out.includes(c)));
     // a hit that a foe's Lightning Rod / Storm Drain would pull only while it stays in its base form: the foe's Mega
     // Evolution would open it, so it is tried too (the foe's table then sees what Mega Evolving costs it)
     const open = pairs.find(p => (p.a && p.a.pib) || (p.b && p.b.pib));
@@ -1525,13 +1675,178 @@
     return out.length ? out : ['default'];
   }
 
+  // ---------- the foe's back: what a player does not know ----------
+  // After team preview a player knows the six sets, who has come in and how many are left, not who is still in the back. The
+  // AI guesses it as a player does. Two things told the back of real players apart (315 team previews of public replays,
+  // README "I back dell'avversario"): a team nearly always brings one Mega Stone, not none and rarely two; and each Pokemon
+  // is brought more often when the foe's plans against my team use it (gamePlans from its side, open team sheets only).
+  // The Mega, Tailwind and Trick Room seen in the game make some of those plans more likely. The guess is a weak one also
+  // for good players (right one time in three), so the search plays the likeliest few, never one alone.
+  const HIDE = { max: 3, none: -0.8, two: -1.1, plan: 0.5, temp: 1, mega: 3, speed: 2 };
+  const PRIORS = new Map(); // "team A # team B" -> per side, its plans against the other: { sub, mega, speed, s }
+  const setIndex = p => p.side.team.indexOf(p.set);
+  const wasSeen = p => p.isActive || p.previouslySwitchedIn > 0;
+  function foePlans(battle) {
+    const sets = battle.sides.map(s => s.team), key = sets.map(x => x.map(setKey).join('/')).join('#');
+    let P = PRIORS.get(key);
+    if (P) return P;
+    const b = new battle.constructor({ formatid: battle.format.id, seed: [1, 2, 3, 4] });
+    b.send = () => {};
+    b.setPlayer('p1', { name: 'A', team: sets[0] }); b.setPlayer('p2', { name: 'B', team: sets[1] });
+    P = b.sides.map(s => gamePlans(b, s).map(p => ({ sub: p.sub, mega: p.mega, speed: p.speed, s: p.s })));
+    if (PRIORS.size > 50) PRIORS.clear();
+    PRIORS.set(key, P);
+    return P;
+  }
+  // The fours the foe of `side` may have, likeliest first: [{ back: indexes in the foe's team of those not seen yet, w }], w sum 1.
+  // null: nothing to guess (all seen, or no choice left).
+  function foeBacks(battle, side, uniform) {
+    const foe = side.foe, hidden = foe.pokemon.filter(p => !wasSeen(p)).length;
+    if (!hidden) return null;
+    const seen = foe.pokemon.filter(wasSeen).map(setIndex), rest = foe.team.map((x, i) => i).filter(i => !seen.includes(i));
+    if (rest.length <= hidden || seen.includes(-1)) return null;
+    const out = combos(rest.length, hidden).map(c => ({ back: c.map(k => rest[k]), w: 1 }));
+    if (!uniform) {
+      const used = id => foe.pokemon.some(p => wasSeen(p) && p.moveSlots.some(m => m.id === id && m.used));
+      const mega = foe.pokemon.find(p => p.species.isMega), mi = mega ? setIndex(mega) : -1;
+      const all = foePlans(battle)[battle.sides.indexOf(foe)], fit = all.filter(p => seen.every(i => p.sub.includes(i))), plans = fit.length ? fit : all;
+      const top = Math.max(...plans.map(p => p.s)), use = foe.team.map(() => 0);
+      let sum = 0;
+      for (const p of plans) {
+        let w = Math.exp((p.s - top) / HIDE.temp);
+        if (mega) w *= p.mega === mi ? HIDE.mega : 1 / HIDE.mega;
+        for (const v of ['tailwind', 'trickroom']) if (used(v)) w *= p.speed === v ? HIDE.speed : 1 / HIDE.speed;
+        sum += w;
+        for (const i of p.sub) use[i] += w;
+      }
+      const stone = foe.team.map(x => battle.dex.items.get(x.item).megaStone ? 1 : 0);
+      for (const o of out) {
+        const n = seen.concat(o.back).reduce((t, i) => t + stone[i], 0);
+        o.w = Math.exp((n === 0 ? HIDE.none : n > 1 ? HIDE.two : 0) + HIDE.plan * o.back.reduce((t, i) => t + use[i], 0) / sum);
+      }
+      const tot = out.reduce((t, o) => t + o.w, 0);
+      for (const o of out) o.w /= tot;
+    } else for (const o of out) o.w = 1 / out.length;
+    return out.sort((a, b) => b.w - a.w);
+  }
+  // One Mega Evolution per side: after it nobody else can, a guessed Pokemon included.
+  const canStill = s => !s.pokemon.some(p => p.species.isMega);
+  const stoneOf = (battle, q) => { try { return battle.actions.canMegaEvo(q); } catch (e) { return false; } };
+  // Runs fn with the guessed Pokemon in the places of the foe's unseen ones (fresh, as they are), then puts the real ones back.
+  const GUESSED = new WeakMap(); // side -> Map(index in the team -> Pokemon made for the guess)
+  function withBack(battle, side, back, fn) {
+    if (!back) return fn();
+    const foe = side.foe, real = foe.pokemon.slice();
+    let made = GUESSED.get(foe);
+    if (!made) GUESSED.set(foe, made = new Map());
+    let k = 0;
+    try {
+      real.forEach((p, i) => {
+        if (wasSeen(p)) return;
+        const id = back[k++];
+        let q = made.get(id);
+        if (!q) {
+          const prng = battle.prng; // the constructor draws the gender
+          battle.prng = new prng.constructor([1, 2, 3, 4]);
+          try { q = new p.constructor(foe.team[id], foe); } finally { battle.prng = prng; }
+          made.set(id, q);
+        }
+        q.position = i; q.canMegaEvo = canStill(foe) ? stoneOf(battle, q) : false; foe.pokemon[i] = q;
+      });
+      return fn();
+    } finally { real.forEach((p, i) => { foe.pokemon[i] = p; }); }
+  }
+  // The scenarios the search plays: the likeliest fours with their weights, or [{ back: null, w: 1 }] when all is known.
+  // KNOWN: sides told the foe's four (chosen in "Scelta lead"): nothing to guess, but its Mega plan stays secret.
+  const KNOWN = new WeakSet();
+  function scenarios(battle, side, hide) {
+    const l = hide && !KNOWN.has(side) ? foeBacks(battle, side, hide === 'uniform') : null;
+    if (!l) return [{ back: null, w: 1 }];
+    // the last one makes sure that every Pokemon that may be there is in some scenario
+    const top = l.slice(0, HIDE.max - 1), has = i => top.some(x => x.back.includes(i)), missing = [...new Set(l.flatMap(x => x.back))].filter(i => !has(i));
+    const last = l.slice(HIDE.max - 1).find(x => missing.every(i => x.back.includes(i))) || l[HIDE.max - 1];
+    if (last) top.push(last);
+    const sum = top.reduce((t, x) => t + x.w, 0);
+    return top.map(x => ({ back: x.back, w: x.w / sum }));
+  }
+  // One strategy of mine against a foe that knows its own back: Ms[k][i][j] = my value of my i against its j in scenario k.
+  function solveHidden(Ms, ws, iters) {
+    const R = Ms[0].length, norm = reg => { let t = 0; const s = reg.map(x => { const v = Math.max(0, x); t += v; return v; }); return t > 0 ? s.map(x => x / t) : reg.map(() => 1 / reg.length); };
+    const rr = new Array(R).fill(0), sr = new Array(R).fill(0), rc = Ms.map(M => new Array(M[0].length).fill(0)), sc = rc.map(x => x.slice());
+    for (let it = 0; it < iters; it++) {
+      const pr = norm(rr), ur = new Array(R).fill(0);
+      Ms.forEach((M, k) => {
+        const pc = norm(rc[k]), uc = pc.map((x, j) => -M.reduce((t, row, i) => t + row[j] * pr[i], 0));
+        M.forEach((row, i) => { ur[i] += ws[k] * row.reduce((t, v, j) => t + v * pc[j], 0); });
+        const vc = uc.reduce((t, v, j) => t + v * pc[j], 0);
+        for (let j = 0; j < pc.length; j++) { rc[k][j] = Math.max(0, rc[k][j] + uc[j] - vc); sc[k][j] += pc[j] * (it + 1); }
+      });
+      const vr = ur.reduce((t, v, i) => t + v * pr[i], 0);
+      for (let i = 0; i < R; i++) { rr[i] = Math.max(0, rr[i] + ur[i] - vr); sr[i] += pr[i] * (it + 1); }
+    }
+    const share = l => { const t = l.reduce((a, b) => a + b, 0); return l.map(x => x / t); };
+    return [share(sr), sc.map(share)];
+  }
+  // planWeights in the eyes of `side`, averaged over the scenarios.
+  function planWeightsIn(battle, side, sc) {
+    const si = battle.sides.indexOf(side), W = sc.map(x => withBack(battle, side, x.back, () => planWeights(battle)[si])), out = new Map();
+    for (const w of W) for (const k of w.keys()) if (!out.has(k)) out.set(k, W.reduce((t, x, i) => t + sc[i].w * (x.has(k) ? x.get(k) : 1), 0));
+    return out;
+  }
+  // The turn as `side` sees it. The foe's back is guessed (scenarios) and so is what it means to Mega Evolve. The scenarios
+  // play differently only where an unseen Pokemon comes in: every other cell is played once and scored in each of them.
+  function hiddenTable(battle, side, sc, rnd, opts) {
+    const si = battle.sides.indexOf(side), sign = si ? -1 : 1, foe = side.foe;
+    const w = opts.roles ? Object.assign({}, opts, { views: [planWeightsIn(battle, side, sc)] }) : opts, val = c => { const v = evaluate(c, opts.race, w); return sign * (opts.roles ? v[0] : v); };
+    const ask = s => (s.activeRequest && !s.activeRequest.wait && !s.activeRequest.forceSwitch) ? candidatesOf(battle, s, opts.width) : [null];
+    const mine = withBack(battle, side, sc[0].back, () => ask(side)), secret = MEGA_PLAN.has(foe), plan = MEGA_PLAN.get(foe);
+    let S;
+    MEGA_PLAN.delete(foe);
+    try { S = sc.map(x => withBack(battle, side, x.back, () => ({ foe: ask(foe), json: snapshotJSON(battle), now: val(battle) }))); } finally { if (secret) MEGA_PLAN.set(foe, plan); }
+    const seeds = []; for (let k = 0; k < opts.seeds; k++) seeds.push(seedFrom(rnd));
+    const play = (k, m, f) => {
+      const tot = sc.map(() => 0); let n = 0, came = false;
+      for (const seed of seeds) {
+        const c = cloneFrom(battle, S[k].json, seed);
+        try {
+          playTurn(c, si ? [f, m] : [m, f], rnd);
+          for (let d = 1; d < opts.depth && !c.ended && c.requestState === 'move'; d++) playTurn(c, c.sides.map(x => quickMoves(c, x)), rnd);
+          const other = c.sides[1 - si], back = sc[k].back ? sc[k].back.map(i => foe.team[i]) : [];
+          if (other.pokemon.some(p => p.previouslySwitchedIn > 0 && back.some(x => x.species === p.set.species))) came = true;
+          const v = val(c);
+          sc.forEach((x, q) => { tot[q] += q === k || came || c.ended ? v : val(withGuess(c, other, x.back.map(i => foe.team[i]))); });
+          n++;
+        } catch (e) { /* counted below */ }
+      }
+      return { v: tot.map(x => x / n), n, came };
+    };
+    const first = mine.map(m => S[0].foe.map(f => play(0, m, f)));
+    const Ms = S.map((s, k) => mine.map((m, i) => s.foe.map(f => {
+      const j = S[0].foe.indexOf(f), a = j >= 0 && (k === 0 || !first[i][j].came) ? first[i][j] : play(k, m, f);
+      return a.n ? a.v[k] : s.now; // a cell the engine could not play is worth what the position is worth now
+    })));
+    const [mix, foeMix] = solveHidden(Ms, sc.map(x => x.w), opts.iters);
+    const cands = si ? [S[0].foe, mine] : [mine, S[0].foe], strat = si ? [foeMix[0], mix] : [mix, foeMix[0]];
+    return { cands, strat, sc, Ms };
+  }
+  // On a copy of the battle: other fresh Pokemon in the places of those that never came in.
+  function withGuess(c, foe, sets) {
+    let k = 0;
+    foe.pokemon.forEach((p, i) => {
+      if (wasSeen(p)) return;
+      const prng = c.prng; c.prng = new prng.constructor([1, 2, 3, 4]);
+      try { const q = new p.constructor(sets[k++], foe); q.position = i; if (!canStill(foe)) q.canMegaEvo = false; foe.pokemon[i] = q; } finally { c.prng = prng; }
+    });
+    return c;
+  }
+
   // Table of the turn for both sides; cached on the battle, so the second side to choose reads the same table.
   function turnTable(battle, rnd, opts) {
     ownCache(battle);
     // the key does not change when the first side sends its choice (inputLog does): the second side reads the
     // table made before any choice of the turn, so it never sees the other side's choice
     // (the options are part of the key: two sides with different settings each make their own table)
-    const key = battle.turn + '|' + battle.requestState + '|' + battle.log.length + '|' + [opts.depth, opts.race, opts.width, opts.iters, opts.seeds, opts.alive, opts.blend, opts.plan].join(',');
+    const key = battle.turn + '|' + battle.requestState + '|' + battle.log.length + '|' + [opts.depth, opts.race, opts.width, opts.iters, opts.seeds, opts.alive, opts.blend, opts.plan, opts.roles].join(',');
     const cache = battle.__vgcSearch;
     if (cache && cache.key === key) return cache;
     const width = opts.width;
@@ -1539,19 +1854,25 @@
     const json = snapshotJSON(battle);
     const seeds = [];
     for (let k = 0; k < opts.seeds; k++) seeds.push(seedFrom(rnd));
-    const M = cands[0].map(c0 => cands[1].map(c1 => {
-      let tot = 0;
+    const views = opts.roles ? planWeights(battle) : null, w = views ? Object.assign({}, opts, { views }) : opts;
+    const cells = cands[0].map(c0 => cands[1].map(c1 => {
+      let tot = [0, 0], bad = 0;
       for (const seed of seeds) {
         const c = cloneFrom(battle, json, seed);
         try {
           playTurn(c, [c0, c1], rnd);
           for (let d = 1; d < opts.depth && !c.ended && c.requestState === 'move'; d++) playTurn(c, c.sides.map(s => quickMoves(c, s)), rnd);
-          tot += evaluate(c, opts.race, opts);
-        } catch (e) { /* counts as 0 */ }
+          const v = evaluate(c, opts.race, w);
+          tot = views ? [tot[0] + v[0], tot[1] + v[1]] : [tot[0] + v, tot[1] + v];
+        } catch (e) { bad++; }
       }
-      return tot / seeds.length;
+      return bad < seeds.length ? tot.map(v => v / (seeds.length - bad)) : null;
     }));
-    const strat = solve(M, opts.iters);
+    // a cell the engine could not play is worth what the position is worth now, never a free 0
+    if (cells.some(l => l.includes(null))) { const v = evaluate(battle, opts.race, w), now = views ? v : [v, v]; cells.forEach(l => l.forEach((x, j) => { if (x === null) l[j] = now; })); }
+    // each side solves the table as it sees it (the two differ only in the plan each one chose for itself)
+    const M = cells.map(l => l.map(v => v[0]));
+    const strat = views ? [solve(M, opts.iters)[0], solve(cells.map(l => l.map(v => v[1])), opts.iters)[1]] : solve(M, opts.iters);
     const t = { key, cands, M, strat };
     battle.__vgcSearch = t;
     return t;
@@ -1559,10 +1880,13 @@
 
   function searchMoves(battle, side, rnd, opts) {
     opts = Object.assign({}, SEARCH_DEFAULTS, opts);
-    const t = turnTable(battle, rnd, opts);
+    ownCache(battle);
+    const sc = scenarios(battle, side, opts.hide), known = !opts.hide || (!sc[0].back && !side.foe.pokemon.some(p => alive(p) && megaOf(battle, p)));
+    // the table shared by both sides knows everything: it serves when nothing of the foe is hidden from me, its Mega included
+    const t = known ? turnTable(battle, rnd, opts) : hiddenTable(battle, side, sc, rnd, opts);
     const si = battle.sides.indexOf(side);
     const list = t.cands[si];
-    if (!list || list[0] === null) return chooseMoves(battle, side, rnd, { mode: 'heuristic' });
+    if (!list || list[0] === null) return chooseMoves(battle, side, rnd, { mode: 'heuristic', hide: opts.hide });
     return list[drawFrom(t.strat[si], rnd)];
   }
 
@@ -1573,32 +1897,40 @@
     const req = side.activeRequest;
     const bench = side.pokemon.filter(p => alive(p) && !p.isActive);
     const slots = req.forceSwitch.map((m, i) => m ? i : -1).filter(i => i >= 0);
-    if (!bench.length || !slots.length) return chooseSwitches(battle, side, rnd);
+    if (!bench.length || !slots.length) return chooseSwitches(battle, side, rnd, { mode: 'heuristic', hide: opts.hide });
+    const sc = scenarios(battle, side, opts.hide);
     const combos = [];
     if (slots.length === 1 || bench.length === 1) for (const p of bench) combos.push([p]);
     else for (const p of bench) for (const q of bench) if (p !== q) combos.push([p, q]);
-    if (combos.length <= 1) return chooseSwitches(battle, side, rnd);
+    if (combos.length <= 1) return chooseSwitches(battle, side, rnd, { mode: 'heuristic', hide: opts.hide });
     ownCache(battle);
     const si = battle.sides.indexOf(side), sign = si === 0 ? 1 : -1;
-    const json = snapshotJSON(battle), seed = seedFrom(rnd);
+    const w = opts.roles ? Object.assign({}, opts, { views: [planWeightsIn(battle, side, sc)] }) : opts;
+    const seed = seedFrom(rnd), jsons = sc.map(x => withBack(battle, side, x.back, () => snapshotJSON(battle)));
     const strings = combos.map(cb => { let k = 0; return req.forceSwitch.map(m => m && cb[k] ? 'switch ' + switchIndex(side, cb[k++]) : 'pass').join(', '); });
-    const vals = strings.map(ch => {
+    const one = (ch, json) => {
       const c = cloneFrom(battle, json, seed);
       try {
         const cs = c.sides[si], other = c.sides[1 - si];
+        // after a pivot (Parting Shot, U-turn) the queue still holds the move the foe has chosen: a player does not know it
+        c.queue.list = c.queue.list.filter(a => !a.pokemon || a.pokemon.side !== other || a.choice !== 'move');
         safeChoose(c, cs, ch);
         const r = other.activeRequest;
         if (r && !r.wait && r.forceSwitch && !other.isChoiceDone()) safeChoose(c, other, quickSwitches(c, other));
-        if (!commit(c)) return -9;
+        commit(c);
         settle(c, rnd);
-        return sign * evaluate(c, opts.race, opts);
+        const v = evaluate(c, opts.race, w);
+        return sign * (opts.roles ? v[0] : v);
       } catch (e) { return -9; }
-    });
+    };
+    const vals = strings.map(ch => jsons.reduce((t, json, k) => t + sc[k].w * one(ch, json), 0));
     return strings[softmaxPick(strings.map((s, i) => i), i => vals[i] * 100, 2, rnd)];
   }
 
   function chooseSwitches(battle, side, rnd, opts) {
     if (opts && opts.mode === 'search') return searchSwitches(battle, side, rnd, opts);
+    const hide = opts && opts.hide !== undefined ? opts.hide : 1;
+    if (hide) return withBack(battle, side, scenarios(battle, side, hide)[0].back, () => chooseSwitches(battle, side, rnd, Object.assign({}, opts, { hide: 0 })));
     const req = side.activeRequest;
     const foes = side.foe.active.filter(alive);
     const used = new Set();
@@ -1696,14 +2028,337 @@
     return out;
   }
 
+  // ---------- the game plan: how this team beats that one (README, "Piano partita") ----------
+  // A win condition is a Pokemon that beats most of the foes once some conditions hold (Tailwind, Trick Room, my weather, its
+  // Mega form); the foes that stop it are obstacles, each to be removed by a team-mate. No game is played: every pair of
+  // Pokemon is compared by turns to KO and by who moves first, with the engine's damage. A plan is the four Pokemon in which
+  // each one has a task, so an obstacle counts as removed only if who removes it is brought too.
+  const PLAN = { remove: 0.55, speed: 0.5, selfSet: 0.4, risk: 0.5, second: 0.3, support: 0.5, plans: 3, pairs: 8, veil: 2 / 3, perish: 1.2, stone: 0.4, cover: 0.25, answer: 0.2, both: 0.6 };
+  // moves whose power falls with the user's HP: moving second they hit after the foe's blow
+  const INTIM_PROOF = new Set(['clearbody', 'whitesmoke', 'fullmetalbody', 'hypercutter', 'innerfocus', 'owntempo', 'oblivious', 'scrappy', 'guarddog', 'defiant', 'competitive', 'mirrorarmor']);
+  const HP_POWER = new Set(['dragonenergy', 'eruption', 'waterspout']);
+  // Value of a duel for a, -1..1 (a win is worth less when it costs HP: the same Pokemon has more foes to beat): hit = damage of a on b, back = damage of b on a (fractions of HP), first = a moves first
+  // Rolls against me: my hits count at their lowest, the foe's at their highest (estimates are the 92% roll).
+  function duel(hit, back, first) {
+    const turns = (h, k) => { const f = h.f * k; return f <= 0 ? 9 : Math.max(h.sash ? 2 : 1, Math.ceil(1 / f - 1e-9)); };
+    const td = turns(back, 1.08), ta = turns(!first && HP_POWER.has(hit.id) ? Object.assign({}, hit, { f: hit.f * Math.max(0.1, 1 - back.f) }) : hit, 0.925);
+    if (ta > 4 && td > 4) return 0;
+    if (ta < td || (ta === td && first)) return (ta === 1 ? 1 : ta === 2 ? 0.75 : 0.4) * (1 - 0.5 * Math.min(1, back.f * (first ? ta - 1 : ta)));
+    return td === 1 ? -1 : td === 2 ? -0.7 : -0.4;
+  }
+  // Damage and speeds of my six against the foe's six in each weather my team sets by ability, base and Mega forms.
+  // The foes count as Megas; so does each of mine in the second table.
+  function matchupTables(battle, side) {
+    const mine = side.pokemon, foes = side.foe.pokemon, fd = battle.field, w0 = fd.weather;
+    const setters = {}; // weather -> [{ i, mega: it takes the Mega form to set it }]
+    for (const mega of [false, true]) mine.forEach((p, i) => {
+      if (mega && !megaOf(battle, p)) return;
+      const W = mega ? abilityWeather(battle, p) : WX_SET_AB[p.ability];
+      if (W) (setters[W] = setters[W] || []).push({ i, mega });
+    });
+    const intim = foes.filter(q => q.ability === 'intimidate');
+    const foeW = foes.map(f => withMegas(battle, [f], () => abilityWeather(battle, f)) || '');
+    const table = () => {
+      const hit = (p, q) => {
+        const h = bestHit(battle, p, q), sash = q.item === 'focussash' || q.ability === 'sturdy';
+        return { f: Math.min(2, h.dmg / q.maxhp), pr: h.pr, id: h.id, sash };
+      };
+      // Intimidate on the foe's side weakens my physical attackers, unless their ability or White Herb protects them
+      const phys = h => h.id && battle.dex.moves.get(h.id).category === 'Physical';
+      const scared = (p, q) => !INTIM_PROOF.has(p.ability) && p.item !== 'whiteherb' && p.item !== 'clearamulet' ? (intim.includes(q) ? 2 / 3 : intim.length ? 0.85 : 1) : 1;
+      const mineHit = (p, q) => { const h = hit(p, q); if (phys(h)) h.f *= scared(p, q); return h; };
+      return {
+        // what the foe's best hit on p would do to a redirector of mine (null: it cannot be redirected)
+        cover: mine.map(rd => rd.moveSlots.some(s => REDIRECT_MOVES.has(s.id)) ? mine.map(p => foes.map(q => {
+          const h = bestHit(battle, q, p), m = h.id && battle.dex.moves.get(h.id);
+          return !m || rd === p || isSpread(m, battle, q) ? null : estimate(battle, q, rd, m.id, false) / rd.maxhp;
+        })) : null),
+        out: mine.map(p => foes.map(q => mineHit(p, q))), in: mine.map(p => foes.map(q => hit(q, p))),
+        spe: mine.map(p => speedPlain(battle, p)), foe: foes.map(q => speedPlain(battle, q)),
+      };
+    };
+    const T = {};
+    try {
+      for (const W of new Set([''].concat(Object.keys(setters), foeW))) {
+        fd.weather = W;
+        T[W] = [withNoMega(mine, () => withMegas(battle, foes, table)), withMegas(battle, mine.concat(foes), table)];
+      }
+    } finally { fd.weather = w0; }
+    return { T, setters, foeW };
+  }
+  // The best plans of a side, best first, one per finisher and speed control:
+  // { p, mega, speed ''|tailwind|trickroom, setter, weather, wxSetter, sub, beats, obstacles: [{ foe, by }], open, second, s }
+  // (indexes in the team; mega, veil (who uses Aurora Veil) and the setters are -1 when there is none; perish: a perish trap)
+  function gamePlans(battle, side) {
+    const mine = side.pokemon, foes = side.foe.pokemon, n = mine.length, size = Math.min(4, n);
+    const { T, setters, foeW } = matchupTables(battle, side);
+    const megas = [-1].concat([...mine.keys()].filter(i => megaOf(battle, mine[i])));
+    const has = (i, id) => mine[i].moveSlots.some(s => s.id === id);
+    const traps = (i, mega) => TRAP_AB.includes(mine[i].ability) || (i === mega && TRAP_AB.includes(planAbility(battle, mine[i]))); // Gengar only as a Mega
+    const foeTw = foes.some(q => q.moveSlots.some(s => s.id === 'tailwind'));
+    const conds = [];
+    for (const speed of ['', 'tailwind', 'trickroom']) for (const setter of speed ? [...mine.keys()].filter(i => has(i, speed)) : [-1]) {
+      conds.push({ speed, setter, weather: '', wxSetter: -1, mega: null });
+      for (const W of Object.keys(setters)) for (const x of setters[W]) {
+        const c = { speed, setter, weather: W, wxSetter: x.i, mega: x.mega ? x.i : null };
+        conds.push(c);
+        // snow also opens Aurora Veil: my side takes 2/3 of the damage (doubles)
+        if (W === 'snowscape' || W === 'snow') for (const v of mine.keys()) if (has(v, 'auroraveil')) conds.push(Object.assign({ veil: v }, c));
+      }
+    }
+    // a second Mega Stone is a Pokemon without an item: only one that already does its job in base form is worth the place
+    const stone = mine.map(p => !megaOf(battle, p) ? 0 : ['lightningrod', 'stormdrain', 'intimidate'].includes(p.ability) || WX_SET_AB[p.ability] ? 0.5 : 1);
+    const sup = mine.map(p => supportValue(battle, p)), subs = combos(n, size), best = new Map();
+    for (const c of conds) for (const mega of c.mega !== null ? [c.mega] : megas) {
+      // The weather is not mine alone: a foe that sets another one fights in it, and the others may too. My setter keeps the
+      // last word only if it sets the weather by ability and again when it Mega Evolves (Tyranitar).
+      const holds = c.wxSetter >= 0 && c.wxSetter === mega && WX_SET_AB[mine[mega].ability] === c.weather;
+      const others = [...new Set(foeW.filter(W => W && W !== c.weather))];
+      const one = (i, j, W, tw) => {
+        const t = T[W][i === mega ? 1 : 0], a = t.out[i][j], d0 = t.in[i][j], d = c.veil === undefined ? d0 : Object.assign({}, d0, { f: d0.f * PLAN.veil });
+        const x = t.spe[i] * (c.speed === 'tailwind' ? 2 : 1), y = t.foe[j] * (tw ? 2 : 1);
+        return duel(a, d, a.pr !== d.pr ? a.pr > d.pr : c.speed === 'trickroom' ? x < y : x > y);
+      };
+      const val = i => foes.map((q, j) => {
+        const inW = W => foeTw ? (one(i, j, W, false) + one(i, j, W, true)) / 2 : one(i, j, W, false); // Tailwind of the foe
+        if (!others.length) return inW(c.weather);
+        const w = holds ? 0.8 : 0.5;
+        if (foeW[j] && foeW[j] !== c.weather) return holds ? 0.8 * inW(c.weather) + 0.2 * inW(foeW[j]) : inW(foeW[j]);
+        return w * inW(c.weather) + (1 - w) * others.reduce((t, W) => t + inW(W), 0) / others.length;
+      });
+      const D = mine.map((p, i) => val(i)), base = T[c.weather || ''];
+      const hurts = (i, j) => { const t = T[foeW[j] || c.weather || ''][i === mega ? 1 : 0]; return Math.min(1, t.in[i][j].f * (c.veil === undefined ? 1 : PLAN.veil)); };
+      const cover = (r, i, j) => { const t = base[i === mega ? 1 : 0], v = t.cover[r] && t.cover[r][i][j]; return v !== null && v !== undefined && v < 0.5; };
+      // the setter must live long enough to act: foes that KO it before it moves (Prankster and Focus Sash count)
+      let risk = 0;
+      if (c.setter >= 0) {
+        const t = T[c.weather][c.setter === mega ? 1 : 0], mv = battle.dex.moves.get(c.speed), pr = priorityOf(battle, mine[c.setter], mv);
+        risk = foes.filter((q, j) => { const d = t.in[c.setter][j]; return d.f >= 0.95 && (d.pr > pr || (d.pr === pr && t.foe[j] > t.spe[c.setter])); }).length / foes.length;
+      }
+      for (const sub of subs) {
+        if (c.setter >= 0 && !sub.includes(c.setter)) continue;
+        if (c.wxSetter >= 0 && !sub.includes(c.wxSetter)) continue;
+        if (mega >= 0 && !sub.includes(mega)) continue;
+        if (c.veil !== undefined && !sub.includes(c.veil)) continue;
+        const perish = sub.some(i => traps(i, mega)) && sub.some(i => has(i, 'perishsong'));
+        // An answer to a foe KOs it at once, or fights it while it threatens nobody: a foe left alive is free to hit my others
+        const ans = (i, j) => {
+          const v = D[i][j]; if (v <= 0) return 0;
+          return v >= 0.9 ? v : v * (1 - Math.max(...sub.filter(k => k !== i).map(k => hurts(k, j))));
+        };
+        // Two on one: a pair of mine that KOs the foe together in one turn, each moving first or surviving its hit
+        const both = j => {
+          const W = foeW[j] || c.weather || '', of = i => T[W][i === mega ? 1 : 0];
+          const free = i => { const t = of(i), x = t.spe[i] * (c.speed === 'tailwind' ? 2 : 1), y = t.foe[j]; return hurts(i, j) * 1.08 < 1 || (c.speed === 'trickroom' ? x < y : x > y); };
+          let best = null;
+          for (const i of sub) for (const k of sub) if (i < k && free(i) && free(k)) {
+            const s = 0.925 * (of(i).out[i][j].f + of(k).out[k][j].f);
+            if (s >= 1 && (!best || s > best.s)) best = { s, by: [i, k] };
+          }
+          return best && best.by;
+        };
+        const stones = sub.reduce((t, i) => t + (i !== mega ? stone[i] : 0), 0);
+        const parts = sub.map(p => {
+          let s = 0; const beats = [], obstacles = [], open = [];
+          for (let j = 0; j < foes.length; j++) {
+            if (D[p][j] > 0) { beats.push(j); s += D[p][j]; continue; }
+            const by = sub.filter(i => i !== p && ans(i, j) > PLAN.answer).sort((x, y) => ans(y, j) - ans(x, j));
+            const cv = sub.filter(r => r !== p && cover(r, p, j)); // Follow Me / Rage Powder takes the blow for p
+            if (by.length) { obstacles.push({ foe: j, by, cover: cv }); s += PLAN.remove * ans(by[0], j); }
+            else if (both(j)) { obstacles.push({ foe: j, by, both: both(j), cover: cv }); s += PLAN.remove * PLAN.both; }
+            else { open.push(j); if (cv.length) obstacles.push({ foe: j, by, cover: cv }); s += Math.min(-0.2, D[p][j]); }
+            if (cv.length) s += PLAN.cover;
+          }
+          // foes to remove first: those that take away the weather of the plan
+          const urgent = c.weather && c.veil === undefined ? foes.map((q, j) => j).filter(j => foeW[j] && foeW[j] !== c.weather) : [];
+          return { p, s, beats, obstacles, open, urgent, late: others.length > 0 && c.wxSetter >= 0 && c.wxSetter !== mega && c.veil === undefined }; // Aurora Veil stays when the snow goes
+        });
+        for (const x of parts) {
+          const other = parts.filter(y => y !== x).sort((a, b) => b.s - a.s)[0];
+          const cost = c.speed ? PLAN.speed + PLAN.risk * risk + (c.setter === x.p ? PLAN.selfSet : 0) : 0;
+          const s = (x.s + PLAN.second * (other ? other.s : 0)) - cost + PLAN.support * sub.reduce((t, i) => t + (i === x.p ? 0 : sup[i]), 0)
+            + (perish ? PLAN.perish : 0) - PLAN.stone * stones - (c.veil !== undefined ? PLAN.speed / 2 : 0);
+          const key = x.p + c.speed, old = best.get(key);
+          if (!old || s > old.s) best.set(key, Object.assign({}, x, { s, mega, speed: c.speed, setter: c.setter, weather: c.weather, wxSetter: c.wxSetter, veil: c.veil === undefined ? -1 : c.veil, perish, sub, second: other ? other.p : -1 }));
+        }
+      }
+    }
+    return [...best.values()].sort((a, b) => b.s - a.s);
+  }
+  // Lead pairs that start a plan, best first: who sets the condition, who uses it, who removes the first obstacles, who
+  // covers them (Fake Out, Follow Me). Two supports together leave the plan without an attacker.
+  function planLeads(battle, side, plan) {
+    const mine = side.pokemon, foes = side.foe.pokemon;
+    const covers = i => mine[i].moveSlots.some(s => s.id === 'fakeout' || REDIRECT_MOVES.has(s.id));
+    const fighters = plan.obstacles.filter(o => o.by.length);
+    // the only one who can remove an obstacle is kept for later (unless that foe must go at once)
+    const kept = i => i !== plan.p && fighters.some(o => o.by.length === 1 && o.by[0] === i && !plan.urgent.includes(o.foe));
+    const press = {}; // who hurts most the foes that must go first
+    for (const j of plan.urgent) {
+      const o = plan.sub.map(i => ({ i, f: bestHit(battle, mine[i], foes[j]).dmg })).sort((x, y) => y.f - x.f)[0];
+      if (o) press[o.i] = 1;
+    }
+    const worth = i => (i === plan.setter ? 1 : 0) + (i === plan.p ? 0.7 : 0) + (i === plan.wxSetter ? (plan.late ? -0.8 : 0.4) : 0) + (i === plan.veil ? 0.4 : 0)
+      + (plan.perish && (TRAP_AB.includes(planAbility(battle, mine[i])) || mine[i].moveSlots.some(s => s.id === 'perishsong')) ? 0.5 : 0) + (covers(i) ? 0.3 : 0)
+      + (press[i] ? 0.8 : 0) + (kept(i) ? -0.3 : 0.4 * fighters.filter(o => o.by[0] === i).length / Math.max(1, foes.length));
+    const hits = i => i === plan.p || press[i] || fighters.some(o => o.by.includes(i));
+    return combos(plan.sub.length, 2).map(([x, y]) => [plan.sub[x], plan.sub[y]])
+      .map(l => ({ lead: l, s: worth(l[0]) + worth(l[1]) - (l.some(hits) ? 0 : 0.8) })).sort((a, b) => b.s - a.s).map(x => x.lead);
+  }
+
+  // The plan of a side with the four it brings, as data for the page ("Piano partita"): no game is played. four, foeFour: indexes of
+  // the team, foeFour only when the four of the foe are known (else its six count). finisher: the species the AI was playing for, if
+  // known. Returns { a, b } (b: the best plan of the other three, for when the first finisher has fallen, or null) and jobs (species -> its tasks).
+  // a.fin: hits [[move, [foes it beats with it], stat it lowers on the user|'recharge'|'']], fast [foes outsped only thanks to the plan], wx [[species, [speed|move, name]]] who uses the weather.
+  // now, soft, foes, psy: see below.
+  const JOB_MOVES = ['fakeout', 'followme', 'ragepowder', 'tailwind', 'trickroom', 'helpinghand', 'taunt', 'encore', 'partingshot', 'reflect', 'lightscreen', 'willowisp', 'thunderwave', 'icywind', 'electroweb', 'wideguard'];
+  function matchPlan(battle, side, four, foeFour, finisher) {
+    const all = side.pokemon, foe = side.foe, foeAll = foe.pokemon;
+    side.pokemon = four.map(i => all[i]); if (foeFour) foe.pokemon = foeFour.map(i => foeAll[i]);
+    try {
+      let mine = side.pokemon; const foes = foe.pokemon, sp = i => i >= 0 && mine[i] ? mine[i].set.species : null, fo = j => foes[j].set.species;
+      const plans = gamePlans(battle, side); if (!plans.length) return null;
+      const A = plans.find(p => sp(p.p) === finisher) || plans[0];
+      // Rage Powder does not draw Grass types, Overcoat and Safety Goggles (gamePlans does not know)
+      const covers = (i, j) => mine[i].moveSlots.some(s => s.id === 'followme') || !(foes[j].getTypes().includes('Grass') || foes[j].ability === 'overcoat' || foes[j].item === 'safetygoggles');
+      const tell = p => p && {
+        p: sp(p.p), mega: sp(p.mega), speed: p.speed, setter: sp(p.setter), weather: p.weather, wx: sp(p.wxSetter), veil: sp(p.veil), perish: !!p.perish, beats: p.beats.map(fo),
+        obs: p.obstacles.concat(p.open.filter(j => !p.obstacles.some(o => o.foe === j)).map(j => ({ foe: j, by: [], cover: [] })))
+          .map(o => ({ foe: fo(o.foe), by: o.by.slice(0, 2).map(sp), both: !o.by.length && o.both ? o.both.map(sp) : null, cover: (o.cover || []).filter(i => covers(i, o.foe)).slice(0, 1).map(sp), now: p.urgent.includes(o.foe) })),
+      };
+      // how the finisher wins: its best move on each foe it beats, the foes it outspeeds only thanks to the plan, what the weather gives
+      const { T } = matchupTables(battle, side), m = A.p === A.mega ? 1 : 0, on = T[A.weather || ''][m], off = T[''][m], hits = [];
+      for (const j of A.beats) {
+        const h = on.out[A.p][j]; if (!h.id) continue;
+        const mv = battle.dex.moves.get(h.id), old = hits.find(x => x[0] === mv.name);
+        if (old) old[1].push(fo(j)); else hits.push([mv.name, [fo(j)], mv.self && mv.self.boosts && (mv.self.boosts.spa < 0 ? 'Sp. Atk' : mv.self.boosts.atk < 0 ? 'Atk' : '') || (mv.flags.recharge ? 'recharge' : '')]);
+      }
+      hits.sort((x, y) => y[1].length - x[1].length);
+      const quick = (t, j, speed) => { const x = t.spe[A.p] * (speed === 'tailwind' ? 2 : 1), y = t.foe[j]; return speed === 'trickroom' ? x < y : x > y; };
+      const ability = i => i === A.mega ? planAbility(battle, mine[i]) : mine[i].ability;
+      const boost = { sunnyday: 'Fire', raindance: 'Water' }[A.weather];
+      const gain = i => {
+        if (!A.weather) return null;
+        if (WX_SPEED_AB[ability(i)] === A.weather) return ['speed', battle.dex.abilities.get(ability(i)).name];
+        const mv = boost && mine[i].moveSlots.map(s => battle.dex.moves.get(s.id)).find(x => x.category !== 'Status' && x.type === boost);
+        return mv ? ['move', mv.name] : null;
+      };
+      const a = tell(A), jobs = {};
+      a.fin = { hits, fast: foes.map((q, j) => j).filter(j => quick(on, j, A.speed) && !quick(off, j, '')).map(fo), wx: mine.map((p, i) => [sp(i), gain(i)]).filter(x => x[1]),
+        now: A.urgent.map(fo), // foes that take the weather of the plan away
+        soft: hits.length > 0 && battle.dex.moves.get(hits[0][0]).category === 'Physical' && !INTIM_PROOF.has(mine[A.p].ability) && !['whiteherb', 'clearamulet'].includes(mine[A.p].item) }; // Intimidate hurts it
+      // what the leads do to each other: 1 Fake Out fails on it, 2 it stops priority on its whole side (or on everyone), 4 Intimidate
+      const flags = q => (q.getTypes().includes('Ghost') || ['innerfocus', 'shielddust'].includes(q.ability) || q.item === 'covertcloak' ? 1 : 0) + (q.ability === 'psychicsurge' || NO_PRIORITY.has(q.ability) ? 2 : 0) + (q.ability === 'intimidate' ? 4 : 0);
+      a.fin.foes = foes.map((q, j) => [fo(j), flags(q)]).filter(x => x[1]); a.fin.psy = mine.filter(p => p.ability === 'psychicsurge').map(p => p.set.species);
+      mine.forEach(p => { jobs[p.set.species] = { moves: p.moveSlots.filter(s => JOB_MOVES.includes(s.id)).map(s => s.move), alone: a.obs.filter(o => o.by.length === 1 && o.by[0] === p.set.species).map(o => o.foe) }; });
+      // plan B: the first finisher is gone, with the condition it set; the Mega Evolution of the team is the one of plan A
+      side.pokemon = mine.filter((p, i) => i !== A.p); mine = side.pokemon;
+      const rest = gamePlans(battle, side), B = rest.find(p => p.mega < 0 || A.mega < 0 || sp(p.mega) === a.mega) || null;
+      return { a, b: tell(B), jobs };
+    } finally { side.pokemon = all; foe.pokemon = foeAll; }
+  }
+
+  // ---------- lead trials: which lead pair works, from the first turns played on the engine ----------
+  // No static vote tells a good lead from a bad one (README, "Lead provati sul motore"): the first two turns do. Once per
+  // match-up both teams' lead pairs are played against each other for LEAD.turns turns with the quick AI, each pair
+  // LEAD.per times against foe pairs spread evenly, and the position is scored with evaluate(). A pair's value is the
+  // mean of its trials, corrected for the strength of the foe pairs it met, plus LEAD.plan times what the pair adds to the
+  // team's plan (Trick Room, weather... pay off after the turns played here). The trials depend only on the two teams
+  // (own seeds, never the game's), so the same match-up always gives the same table and it is kept for the next games.
+  const LEAD = { turns: 2, per: 8, temp: 0.05, plan: 0.4 };
+  const LEAD_PLAN = new WeakMap(); // side -> what the lead just chosen adds to the team's plan (planBonus)
+  const GAME_PLAN = new WeakMap(); // side -> the plan (gamePlans) behind the lead just chosen
+  const LEADS = new Map(); // "team A # team B" -> { pairs: [[..],[..]], v: [[..],[..]] }
+  const setKey = s => [s.species, s.item, s.ability, s.nature, s.level, JSON.stringify([s.evs || {}, s.ivs || {}]), (s.moves || []).join()].join('|');
+  function leadTrial(battle, sets, picks, n) {
+    const rnd = rngFrom(Math.imul(n + 1, 0x9E3779B1) ^ 0x1EAD);
+    const b = new battle.constructor({ formatid: battle.format.id, seed: seedFrom(rnd) });
+    b.send = () => {};
+    b.setPlayer('p1', { name: 'A', team: sets[0] }); b.setPlayer('p2', { name: 'B', team: sets[1] });
+    b.sides.forEach((s, i) => { safeChoose(b, s, picks[i].choice); if (picks[i].mega !== undefined) MEGA_PLAN.set(s, s.pokemon.find(p => p.set === sets[i][picks[i].mega]) || null); });
+    // the engine plays the turn by itself when both sides have chosen; the loop then sends in the replacements of a KO
+    for (let g = 0; g < 4 * LEAD.turns && !b.ended && (b.turn <= LEAD.turns || b.requestState === 'switch'); g++) {
+      const move = b.requestState === 'move';
+      b.__sig = fieldSig(b); // the same leads meet again and again: the estimates of the choices are cached (ECACHE)
+      const choices = b.sides.map(s => { const r = s.activeRequest; return !r || r.wait || s.isChoiceDone() ? null : move ? chooseMoves(b, s, rnd, { mode: 'heuristic', hide: 0 }) : quickSwitches(b, s); });
+      delete b.__sig;
+      b.sides.forEach((s, i) => { if (choices[i]) safeChoose(b, s, choices[i]); });
+    }
+    return Math.max(-1, Math.min(1, evaluate(b, SEARCH_DEFAULTS.race, SEARCH_DEFAULTS)));
+  }
+  // The leads worth trying: the first ones of the best plans (one per finisher), each with the four Pokemon of its plan.
+  const FIXED_LEAD = new WeakSet(); // sides whose pokemon are, for now, only the four fixed by the user, leads first
+  function leadCandidates(battle, side) {
+    if (FIXED_LEAD.has(side)) return [{ lead: [0, 1], sub: [0, 1, 2, 3], plan: gamePlans(battle, side)[0] }];
+    const plans = [], out = [], seen = new Set();
+    for (const p of gamePlans(battle, side)) if (plans.length < PLAN.plans && !plans.some(q => q.p === p.p)) plans.push(p);
+    const leads = plans.map(p => planLeads(battle, side, p));
+    for (let k = 0; k < 6; k++) plans.forEach((plan, i) => {
+      const lead = leads[i][k], key = lead && lead.slice().sort().join();
+      if (lead && out.length < PLAN.pairs && !seen.has(key)) { seen.add(key); out.push({ lead, sub: plan.sub, plan }); }
+    });
+    return out;
+  }
+  function leadTable(battle) {
+    const sets = battle.sides.map(s => s.pokemon.map(p => p.set));
+    const key = sets.map((x, i) => (FIXED_LEAD.has(battle.sides[i]) ? 'fixed:' : '') + x.map(setKey).join('/')).join('#');
+    let T = LEADS.get(key);
+    if (T) return T;
+    ownCache(sets); // the caches of estimates do not know the spreads: never shared with another match-up
+    const cand = battle.sides.map(s => leadCandidates(battle, s)), pairs = cand.map(x => x.map(c => c.lead));
+    const [R, C] = pairs.map(p => p.length), N = LEAD.per * Math.max(R, C);
+    // the other two of each pair, as the team preview would pick them
+    const keep = battle.sides.map(s => [MEGA_PLAN, LEAD_PLAN].map(m => m.has(s) ? [m, s, m.get(s)] : [m, s]));
+    const picks = battle.sides.map((s, i) => pairs[i].map((lead, k) => {
+      const choice = chooseTeam(battle, s, rngFrom(k + 1), { lead, must: cand[i][k].sub });
+      const m = MEGA_PLAN.has(s) ? MEGA_PLAN.get(s) : undefined;
+      return { choice, plan: LEAD_PLAN.get(s) || 0, mega: m === undefined ? undefined : s.pokemon.indexOf(m) };
+    }));
+    for (const x of keep) for (const [m, s, v] of x) if (v === undefined) m.delete(s); else m.set(s, v); // plans already chosen stay
+    const cells = [];
+    // every pair of a side equally often, each against many different foe pairs
+    const M = Math.max(R, C), m = Math.min(R, C);
+    for (let k = 0; k < N; k++) {
+      const x = k % M, y = (x + Math.floor(k / M) + (M !== m ? Math.floor(x / m) : 0)) % m;
+      const [i, j] = R >= C ? [x, y] : [y, x];
+      try { cells.push([i, j, leadTrial(battle, sets, [picks[0][i], picks[1][j]], k)]); } catch (e) { /* a trial the engine cannot play is left out */ }
+    }
+    ownCache(battle);
+    // value = mean + row + column (a few rounds of averaging)
+    const row = pairs[0].map(() => 0), col = pairs[1].map(() => 0), mean = cells.reduce((t, c) => t + c[2], 0) / Math.max(1, cells.length);
+    const fit = (out, k, other, o) => { const s = out.map(() => 0), n = out.map(() => 0); for (const c of cells) { s[c[k]] += c[2] - mean - other[c[o]]; n[c[k]]++; } out.forEach((x, i) => { out[i] = n[i] ? s[i] / n[i] : 0; }); };
+    for (let k = 0; k < 6; k++) { fit(row, 0, col, 1); fit(col, 1, row, 0); }
+    T = { pairs, cand, v: [row, col.map(x => -x)].map((x, i) => x.map((v, k) => v + LEAD.plan * picks[i][k].plan)) };
+    if (LEADS.size > 50) LEADS.clear();
+    LEADS.set(key, T);
+    return T;
+  }
+  function trialLead(battle, side, rnd) {
+    const T = leadTable(battle), si = battle.sides.indexOf(side), v = T.v[si];
+    const k = softmaxPick(v.map((x, i) => i), i => v[i], LEAD.temp, rnd);
+    const g = T.cand[si][k].plan;
+    if (g) GAME_PLAN.set(side, Object.assign({}, g, { pKey: whoKey(side.pokemon[g.p]) })); // the order of the team changes after the preview
+    return { lead: T.pairs[si][k], must: T.cand[si][k].sub };
+  }
+
   // Team preview: "team a, b, c, d" (the first two lead). Two draws with a softmax, like a player: first the 4
   // (match-ups of each Pokemon against the 6 foes, the foes' Mega Stone holders as their Mega; support moves; the
   // team's plan: weather with its users, Trick Room, Tailwind, Aurora Veil in snow, perish trap; with two Mega Stones
   // also which one Mega Evolves), then the lead pair among them (match-ups, support, the plan's lead).
+  // Without want the lead pair comes from the lead trials (trialLead) and the match-ups choose the other two.
   // want (optional, a starting plan from the player's won replays): { lead: [i, j], must: [k...], mega: i } with 0-based
   // indexes of my team. The 4 must hold lead and must (the AI fills the free places), the lead pair is lead, the Mega is
   // mega when it holds a Mega Stone. A want that no choice of 4 can meet is ignored.
-  function chooseTeam(battle, side, rnd, want) {
+  // foeFour (optional): the four the foe brings, 0-based indexes of its team, the first two lead (fixed by the user): my four
+  // and my lead are chosen against those, and the battle is then played knowing them.
+  function chooseTeam(battle, side, rnd, want, foeFour) {
+    if (foeFour) {
+      const foe = side.foe, all = foe.pokemon;
+      KNOWN.add(side);
+      foe.pokemon = foeFour.map(i => all[i]); FIXED_LEAD.add(foe);
+      try { return chooseTeam(battle, side, rnd, want); } finally { foe.pokemon = all; FIXED_LEAD.delete(foe); }
+    }
+    if (!want && LEAD.per && battle.sides.every(s => s.pokemon.length >= 4)) want = trialLead(battle, side, rnd);
     const mine = side.pokemon, foes = side.foe.pokemon;
     const size = Math.min(mine.length, side.activeRequest && side.activeRequest.maxChosenTeamSize || 4);
     const rate = () => ({
@@ -1780,8 +2435,74 @@
     }
     const wl = want && want.lead && want.lead.length === 2 && want.lead[0] !== want.lead[1] && want.lead.every(i => sub.includes(i)) ? want.lead : null;
     const lead = wl ? wl.slice() : softmaxPick(pairs, o => o.s, 0.15, rnd).lead;
+    LEAD_PLAN.set(side, planBonus(info, sub, lead) - pick.plan);
     return 'team ' + lead.concat(sub.filter(i => !lead.includes(i))).map(i => i + 1).join(', ');
   }
 
-  g.VGCAI = { rngFrom, gameSeed, estimate, chooseTeam, chooseMoves, chooseSwitches, matchup, evaluate, solve, planTerm, SEARCH_DEFAULTS };
+  // ---------- faster event look-up ----------
+  // Before every event (damage, speed, end of turn...) the engine asks every ability, item, status and condition in play whether it
+  // reacts, building the names it looks for ("onFoeModifyAtk") each time: half of the search's time. Same questions, same order, same
+  // answers: the names are built once, and a name that nothing in the data has is not asked at all. The engine's file is not touched;
+  // two runs with and without this give the same games, move by move (README, "Tempo di Deep-Sim").
+  const NO_SPREAD = new Set(['BeforeTurn', 'Update', 'Weather', 'WeatherChange', 'TerrainChange']);
+  function fasterEvents(proto) {
+    const names = new Map(), perDex = new WeakMap(), slow = proto.findPokemonEventHandlers;
+    const namesOf = e => { let n = names.get(e); if (!n) names.set(e, n = ['on', 'onAlly', 'onAny', 'onFoe', 'onSource'].map(x => x + e)); return n; };
+    // which kinds of effect have each callback: 1 ability, 2 item, 4 species, 8 anything (a condition may stand for an ability or item)
+    const askedOf = dex => {
+      let m = perDex.get(dex); if (m) return m;
+      m = new Map(); perDex.set(dex, m);
+      const add = (o, bit) => { if (o) for (const k in o) if (k[0] === 'o' && k[1] === 'n') m.set(k, (m.get(k) || 0) | bit | 8); };
+      for (const [l, bit] of [[dex.abilities.all(), 1], [dex.items.all(), 2], [dex.species.all(), 4], [dex.moves.all(), 0]]) for (const x of l) { if (bit) add(x, bit); add(x.condition, 0); }
+      for (const k in dex.data.Conditions) { add(dex.data.Conditions[k], 0); add(dex.conditions.get(k), 0); }
+      m.set('onSwitchIn', 15); // getCallback may answer with onStart
+      return m;
+    };
+    const ofMon = (b, p, name, has) => {
+      const r = [], bits = has.get(name); if (!bits) return r;
+      const s = p.getStatus(); let cb = b.getCallback(p, s, name);
+      if (cb !== undefined) r.push(b.resolvePriority({ effect: s, callback: cb, state: p.statusState, end: p.clearStatus, effectHolder: p }, name));
+      for (const id in p.volatiles) {
+        const c = b.dex.conditions.getByID(id); cb = b.getCallback(p, c, name);
+        if (cb !== undefined) r.push(b.resolvePriority({ effect: c, callback: cb, state: p.volatiles[id], end: p.removeVolatile, effectHolder: p }, name));
+      }
+      if (bits & 1) { const x = p.getAbility(); cb = b.getCallback(p, x, name); if (cb !== undefined) r.push(b.resolvePriority({ effect: x, callback: cb, state: p.abilityState, end: p.clearAbility, effectHolder: p }, name)); }
+      if (bits & 2) { const x = p.getItem(); cb = b.getCallback(p, x, name); if (cb !== undefined) r.push(b.resolvePriority({ effect: x, callback: cb, state: p.itemState, end: p.clearItem, effectHolder: p }, name)); }
+      if (bits & 4) { const x = p.baseSpecies; cb = b.getCallback(p, x, name); if (cb !== undefined) r.push(b.resolvePriority({ effect: x, callback: cb, state: p.speciesState, end() {}, effectHolder: p }, name)); }
+      const side = p.side, sl = side.slotConditions[p.position];
+      for (const id in sl) {
+        const c = b.dex.conditions.getByID(id); cb = b.getCallback(p, c, name);
+        if (cb !== undefined) r.push(b.resolvePriority({ effect: c, callback: cb, state: sl[id], end: side.removeSlotCondition, endCallArgs: [side, p, c.id], effectHolder: p }, name));
+      }
+      return r;
+    };
+    proto.findPokemonEventHandlers = function (p, name, key) { return key ? slow.call(this, p, name, key) : ofMon(this, p, name, askedOf(this.dex)); };
+    proto.findEventHandlers = function (target, event, source) {
+      let r = [];
+      if (Array.isArray(target)) {
+        target.forEach((x, i) => { for (const h of this.findEventHandlers(x, event, source)) { h.target = x; h.index = i; r.push(h); } });
+        return r;
+      }
+      const [on, ally, any, foe, src] = namesOf(event), has = askedOf(this.dex), wide = !NO_SPREAD.has(event), hAny = wide && has.has(any), hFoe = wide && has.has(foe), hAlly = wide && has.has(ally);
+      const put = l => { for (const h of l) r.push(h); }, isSide = x => !!x && x.slotConditions !== undefined, sideFirst = isSide(target);
+      if (target && target.baseSpecies !== undefined && target.volatiles !== undefined && (target.isActive || (source && source.isActive))) {
+        r = ofMon(this, target, on, has);
+        if (hAlly || hAny) for (const q of target.alliesAndSelf()) { if (hAlly) put(ofMon(this, q, ally, has)); if (hAny) put(ofMon(this, q, any, has)); }
+        if (hFoe || hAny) for (const q of target.foes()) { if (hFoe) put(ofMon(this, q, foe, has)); if (hAny) put(ofMon(this, q, any, has)); }
+        target = target.side;
+      }
+      if (source && wide && has.has(src)) put(ofMon(this, source, src, has));
+      if (isSide(target)) for (const s of this.sides) {
+        const mine = s === target || s === target.allySide;
+        if (sideFirst) for (const q of s.active) { if (mine) put(this.findPokemonEventHandlers(q, on)); else if (hFoe) put(this.findPokemonEventHandlers(q, foe)); if (hAny) put(this.findPokemonEventHandlers(q, any)); }
+        if (s.n < 2 || !s.allySide) { if (mine) { if (has.has(on)) put(this.findSideEventHandlers(s, on)); } else if (hFoe) put(this.findSideEventHandlers(s, foe)); if (hAny) put(this.findSideEventHandlers(s, any)); }
+      }
+      if (has.has(on)) put(this.findFieldEventHandlers(this.field, on));
+      put(this.findBattleEventHandlers(on));
+      return r;
+    };
+  }
+  if (g.PS && g.PS.Battle && !g.PS.Battle.prototype.__vgcFast) { g.PS.Battle.prototype.__vgcFast = true; fasterEvents(g.PS.Battle.prototype); }
+
+  g.VGCAI = { rngFrom, gameSeed, estimate, chooseTeam, chooseMoves, chooseSwitches, matchup, evaluate, solve, planTerm, SEARCH_DEFAULTS, LEAD, leadTable, PLAN, gamePlans, planLeads, matchPlan, GAME_PLAN, HIDE, foeBacks, KNOWN };
 })(typeof window !== 'undefined' ? window : globalThis);

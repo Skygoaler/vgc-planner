@@ -58,7 +58,17 @@ function Build-MetaTeam([int]$index) {
     $baseName = if ($champ.species.$base) { $champ.species.$base[0] } else { $sp[0] }
     $evs = $null; $nature = $null; $arr = $null
     if ($s.sp -and @($s.sp).Count -eq 6) { $arr = @($s.sp); $nature = $s.nat }
-    elseif ($sj -and $sj.species.$base) { $arr = @($sj.species.$base.sp); $nature = $sj.species.$base.nat }
+    elseif ($sj -and $sj.species.$base) {
+      # the spread that fits the moves: the same species can be physical or special (same rule as spreadFor in index.html)
+      $d = $sj.species.$base; $ph = 0; $sc = 0
+      foreach ($m in $s.mv) { $x = $champ.moves.$m; if ($x) { if ($x[2] -eq 'Ph') { $ph++ } elseif ($x[2] -eq 'Sp') { $sc++ } } }
+      $k = if ($ph -and -not $sc) { 'ph' } elseif ($sc -and -not $ph) { 'sc' } else { '' }
+      if ($k) {
+        $use = if ($k -eq 'ph') { 1 } else { 3 }
+        if ($d.$k) { $d = $d.$k } elseif ($d.sp[4 - $use] -gt 8 -and $d.sp[$use] -le 8) { $d = $null }
+      }
+      if ($d) { $arr = @($d.sp); $nature = $d.nat }
+    }
     if ($arr) { $evs = (@(0..5 | Where-Object { [int]$arr[$_] } | ForEach-Object { "$($arr[$_]) $($statName[$_])" })) -join ' / ' }
     if ($s.nat) { $nature = $s.nat }
     if (-not $evs) {

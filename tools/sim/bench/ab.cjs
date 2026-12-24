@@ -58,7 +58,9 @@ if (isMainThread) {
   for (let w = 0; w < Math.min(W, jobs.length); w++) {
     alive++;
     const wk = new Worker(__filename, { workerData: { oldPath, newPath, mode, check, texts } });
-    const feed = () => { if (next < jobs.length) wk.postMessage(jobs[next++]); else wk.postMessage(null); };
+    // a worker plays all the games of a pair: the lead trials of a match-up are then made once
+    const mine = [];
+    const feed = () => { if (!mine.length && next < jobs.length) { const pi = jobs[next].pi; while (next < jobs.length && jobs[next].pi === pi) mine.push(jobs[next++]); } wk.postMessage(mine.length ? mine.shift() : null); };
     wk.on('message', r => {
       done++;
       if (r.crashed) { tot.crashed++; if (tot.errs.length < 5) tot.errs.push(r.crashed); }
@@ -95,7 +97,7 @@ if (isMainThread) {
   vm.runInThisContext(fs.readFileSync(oldPath, 'utf8'), { filename: 'old-ai.js' }); const OLD = globalThis.VGCAI;
   vm.runInThisContext(fs.readFileSync(newPath, 'utf8'), { filename: 'new-ai.js' }); const NEW = globalThis.VGCAI;
   delete globalThis.VGCAI;
-  const ext = path.join(__dirname, 'metrics.cjs'); const MET = fs.existsSync(ext) ? require(ext) : null;
+  const ext = path.join(__dirname, 'metrics.cjs'); const MET = fs.existsSync(ext) ? require(ext) : null; if (MET) MET.AI = NEW;
   const PS = globalThis.PS, FORMAT = 'gen9championsvgc2026regmd';
   const setsCache = new Map();
   const toSets = i => { if (!setsCache.has(i)) { const s = PS.Teams.import(texts[i]); for (const x of s) { x.level = 50; if (!x.ivs) x.ivs = { hp: 31, atk: 31, def: 31, spa: 31, spd: 31, spe: 31 }; } setsCache.set(i, s); } return setsCache.get(i); };

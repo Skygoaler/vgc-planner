@@ -9,6 +9,8 @@
  * summary (VGCSim.flow), true = readable lines and the summary. fixed: optional [choiceA, choiceB], a team preview
  * choice ("team 3, 1, 5, 2": the first two lead) that replaces the AI's for that side; null = the AI chooses; an object
  * { lead, must, mega } = the AI chooses within that plan (VGCAI.chooseTeam's want, e.g. from the player's won replays).
+ * A choice fixed as text is known to the other side, at the preview and in battle, whichever side it is (user's decision,
+ * 23/12/2026: the four chosen in "Scelta lead" are known to everybody). A four not fixed stays hidden until it is seen.
  */
 (function (g) {
   'use strict';
@@ -41,7 +43,9 @@
         try {
           if (req.teamPreview) {
             const f = fixed && fixed[side.n];
-            choice = typeof f === 'string' ? f : VGCAI.chooseTeam(battle, side, rnd, f || undefined);
+            const his = fixed && typeof fixed[1 - side.n] === 'string' ? fixed[1 - side.n].slice(5).split(',').map(x => +x - 1) : null;
+            choice = typeof f === 'string' ? f : VGCAI.chooseTeam(battle, side, rnd, f || undefined, his || undefined);
+            if (his) VGCAI.KNOWN.add(side);
             picks.push(choice);
           }
           else if (req.forceSwitch) choice = VGCAI.chooseSwitches(battle, side, rnd, ais[side.n]);
@@ -62,7 +66,9 @@
     }
     const winner = battle.winner === names[0] ? 0 : battle.winner === names[1] ? 1 : -1;
     const sideTeams = battle.sides.map(s => s.pokemon.map(p => p.species.baseSpecies === p.baseSpecies.baseSpecies ? p.baseSpecies.name : p.species.name));
-    return { winner, turns: battle.turn, picks, errors, lines: wantLog === true ? readable(battle.log, names) : null,
+    // the Pokemon each side was playing for (null when its four were fixed)
+    const finisher = battle.sides.map(s => { const p = VGCAI.GAME_PLAN && VGCAI.GAME_PLAN.get(s); return p ? p.pKey.slice(1) : null; });
+    return { winner, turns: battle.turn, picks, errors, finisher, lines: wantLog === true ? readable(battle.log, names) : null,
       flow: wantLog ? flow(battle.log) : null, brought: sideTeams };
   }
 
@@ -118,13 +124,14 @@
   // { lead: { st, fx }, turns: [{ n, acts: [[side, species, move, target|null, res, spread 0/1]], ko: [[side, species]],
   //   res: 0 ok, 1 missed, 2 protected, 3 no effect (immune), 4 failed, 5 could not move (move = reason: flinch, slp, par...);
   //   1-4 only when no target was hit. Old saved games have [side, species, move, target, miss 0/1].
+  //   ko has a 4th value 1 when the last damage was not a move (weather, status, recoil, Life Orb...).
   //   ko and sw also carry pos = how many acts of the turn came before (missing in old saved games).
   //   sw: [[side, species]], fx: [[side (-1 = field), label]], st: [[[species, hp%]] x2] (on the field when the turn
   //   ends), left: [a, b] (Pokemon not fainted, of the 4 brought) }] }. Side 0 = p1.
   const WEATHER = { SunnyDay: 'Sole', DesolateLand: 'Sole intenso', RainDance: 'Pioggia', PrimordialSea: 'Pioggia intensa',
     Sandstorm: 'Tempesta di sabbia', Snowscape: 'Neve', Snow: 'Neve', Hail: 'Grandine', DeltaStream: 'Vento' };
   function flow(log) {
-    const sp = {}, hp = {}, fainted = [0, 0], turns = [];
+    const sp = {}, hp = {}, res = {}, fainted = [0, 0], turns = [];
     const slot = s => (/^(p\d[ab])/.exec(s || '') || [])[1];
     const sideOf = s => +String(s)[1] - 1;
     const hpPct = h => { const m = /^(\d+)\/(\d+)/.exec(h || ''); return m ? Math.round(100 * m[1] / m[2]) : (h || '').startsWith('0') ? 0 : null; };
@@ -162,12 +169,12 @@
         case '-immune': if (mv) mv.imm = true; break;
         case '-fail': case '-notarget': if (mv) mv.fail = true; break;
         case '-activate': if (mv && /Protect|Detect|Spiky Shield|King's Shield|Baneful Bunker|Silk Trap|Burning Bulwark|Obstruct|Max Guard|Wide Guard|Quick Guard|Crafty Shield|Mat Block/.test(p[3] || '')) mv.prot = true; break;
-        case '-damage': if (s && sp[s]) { hp[s] = hpPct(p[3]); if (onOther(s) && !p.some(y => y && y.startsWith('[from]'))) mv.hit = true; } break;
+        case '-damage': if (s && sp[s]) { hp[s] = hpPct(p[3]); res[s] = p.some(y => y && y.startsWith('[from]')); if (onOther(s) && !p.some(y => y && y.startsWith('[from]'))) mv.hit = true; } break;
         case '-heal': if (s && sp[s]) hp[s] = hpPct(p[3]); break;
         case '-status': case '-boost': case '-unboost': case '-start': case '-sethp': case '-clearallboost': case '-transform':
           if (onOther(s) && !p.some(y => y && y.startsWith('[from]'))) mv.hit = true; break;
         case 'upkeep': close(); break;
-        case 'faint': if (s && sp[s]) { fainted[sideOf(s)]++; cur.ko.push([sideOf(s), sp[s], cur.acts.length]); delete sp[s]; } break;
+        case 'faint': if (s && sp[s]) { fainted[sideOf(s)]++; cur.ko.push(res[s] ? [sideOf(s), sp[s], cur.acts.length, 1] : [sideOf(s), sp[s], cur.acts.length]); delete sp[s]; } break;
         case '-weather': if (p[2] !== 'none' && !p.includes('[upkeep]')) cur.fx.push([of(p), WEATHER[p[2]] || p[2]]); break;
         case '-fieldstart': cur.fx.push([of(p), p[2].replace('move: ', '')]); break;
         case '-sidestart': cur.fx.push([sideOf(p[2]), p[3].replace('move: ', '')]); break;
@@ -215,5 +222,5 @@
     return res;
   }
 
-  g.VGCSim = { run, playOne, toSets, readable, flow };
+  g.VGCSim = { FORMAT, run, playOne, toSets, readable, flow };
 })(typeof window !== 'undefined' ? window : globalThis);

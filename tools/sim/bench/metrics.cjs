@@ -20,8 +20,27 @@ function resid(b, p) {
   if (p.status === 'brn') d += mh / 16;
   return Math.floor(d);
 }
+// Plan of the game: slots that attack during my own Tailwind / Trick Room (plan:tw, plan:tr, against plan:*Slots), and
+// at the first move choice my best attacker of the 4 (best mean match-up against the foe's 4, set apart for atEnd).
+const { isSupport } = require('./lib.cjs');
+const BEST = new WeakMap(); // battle -> [best attacker of side 1, of side 2]; not on the battle, which the search copies
+function planAtChoice(b, side, parts, m) {
+  const tr = b.field.pseudoWeather.trickroom;
+  const mine = { tw: !!side.sideConditions.tailwind, tr: !!(tr && tr.source && tr.source.side === side) };
+  parts.forEach((pt, i) => {
+    if (!alive(side.active[i])) return;
+    const r = /^move (\d+)/.exec(pt), mv = r && side.activeRequest.active[i].moves[+r[1] - 1];
+    const atk = !!mv && b.dex.moves.get(mv.id).category !== 'Status';
+    for (const k of ['tw', 'tr']) if (mine[k]) { inc(m, 'plan:' + k + 'Slots'); if (atk) inc(m, 'plan:' + k + 'Attack'); }
+  });
+  if (!exports.AI) return;
+  if (!BEST.has(b)) BEST.set(b, [null, null]);
+  const best = BEST.get(b);
+  if (!best[side.n]) best[side.n] = side.pokemon.slice().sort((p, q) => exports.AI.matchup(b, q, side.foe.pokemon) - exports.AI.matchup(b, p, side.foe.pokemon))[0];
+}
 exports.atChoice = function (b, side, choice, m) {
   const parts = choice.split(',').map(s => s.trim());
+  planAtChoice(b, side, parts, m);
   parts.forEach((pt, i) => {
     const r = /^move (\d+)(?: (-?\d+))?/.exec(pt);
     if (!r) { if (pt.startsWith('switch')) inc(m, 'c:switch'); return; }
@@ -123,6 +142,15 @@ exports.atEnd = function (b, labels, M) {
       if (seen.has(p.name)) inc(m, 'wxbr:' + ab);
       if (lead.has(p.name)) inc(m, 'wxlead:' + ab);
     }
+  });
+  // two supports in the lead (of the games where the 4 hold two), my best attacker alive at the end
+  b.sides.forEach((s, sn) => {
+    const m = M[labels[sn]], sup = s.pokemon.filter(p => isSupport(p.set.moves)).map(p => p.name);
+    const lead = [];
+    for (const l of log) { if (l.startsWith('|turn|')) break; const r = /^\|switch\|p(\d)[ab]: ([^|]*)\|/.exec(l); if (r && +r[1] - 1 === sn && !lead.includes(r[2])) lead.push(r[2]); }
+    if (sup.length >= 2) { inc(m, 'lead:brings2sup'); if (lead.length === 2 && lead.every(n => sup.includes(n))) inc(m, 'lead:both sup'); }
+    const best = BEST.has(b) && BEST.get(b)[sn];
+    if (best) { inc(m, 'best:games'); if (alive(best)) inc(m, 'best:alive'); }
   });
   if (exports.debug) exports.debug(b);
 };
