@@ -65,6 +65,7 @@ button{font:inherit;color:inherit}
 </style>
 </head>
 <body>
+<div class="newver" id="newver" role="status" hidden><span>C’è una versione nuova.</span><button type="button" class="btn pri">Aggiorna</button></div>
 <div class="wrap">
 
 <nav class="tabs" aria-label="Schede">
@@ -83,6 +84,8 @@ button{font:inherit;color:inherit}
 .mbar .act{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .mbar .reg{display:inline-block;margin-right:8px;padding:3px 7px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:600 13px/1 var(--f-display);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
 /* resoconto di «Aggiorna metagame»: dietro il pulsante «i», che si accende quando c'è qualcosa da leggere */
+.newver{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:12px;width:max-content;max-width:calc(100vw - 32px);padding:10px 12px 10px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.newver[hidden]{display:none}
 .upd-wrap{position:relative;display:inline-flex;align-items:center;gap:6px}
 .upd-wrap[hidden]{display:none}
 .upd-i{display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:none;color:var(--ink2);cursor:pointer}
@@ -3919,6 +3922,30 @@ var READY=Promise.all([
       msg('Import non riuscito: una parte dei dati potrebbe essere già stata scritta. Ricarica la pagina e controlla.','err');
     });
   }
+})();
+
+/* --- versione nuova pubblicata mentre la pagina e' aperta (scheda o app installata mai ricaricate): avviso con «Aggiorna» ---
+   GitHub Pages da' a ogni pubblicazione un nuovo Last-Modified, anche se cambiano solo i dati: si confronta con quello della
+   pagina aperta. Non si ricarica da sola: si perderebbero modifiche non salvate e simulazioni in corso. */
+(function(){
+  if(window.claude||!/^https?:$/.test(location.protocol))return;
+  if(/^(127\.0\.0\.1|localhost)$/.test(location.hostname)&&!/[?&]sw\b/.test(location.search))return;
+  var mine=Date.parse(document.lastModified),box=document.getElementById('newver'),txt=box.querySelector('span'),btn=box.querySelector('button'),armed=false;
+  function check(){
+    if(document.visibilityState!=='visible'||!box.hidden)return;
+    fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){
+      var h=r.ok&&r.headers.get('Last-Modified');
+      if(h&&Date.parse(h)>mine)box.hidden=false;
+    }).catch(function(){});
+  }
+  btn.onclick=function(){
+    if(!armed&&window.VGC_DIRTY&&window.VGC_DIRTY()){armed=true;txt.textContent='Hai modifiche ai team non salvate: le perdi se aggiorni.';btn.textContent='Aggiorna lo stesso';return}
+    location.reload();
+  };
+  document.addEventListener('visibilitychange',check);
+  window.addEventListener('online',check);
+  window.addEventListener('load',check);
+  setInterval(check,15*60*1000);
 })();
 
 /* --- app installabile e offline (sito pubblicato, non dentro l'artefatto Claude) --- */
