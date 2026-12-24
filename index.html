@@ -593,6 +593,9 @@ header.mt-head p{margin-inline:auto}
 @media (max-width:560px){.io{margin-left:0}.io[open] summary{align-self:flex-start}}
 .calc-note{font-size:13.5px;color:var(--ink2)}
 .calc-note.stale{color:var(--warn);font-weight:600}
+/* avviso in evidenza nella «Scelta lead»: i 4 scelti sono noti all'altra IA */
+.calc-note.known{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-soft);color:var(--ink);font-size:14px;font-weight:600;line-height:1.4}
+.calc-note.known::before{content:"i";flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--accent);color:var(--accent);font:700 13px/1 var(--f-body)}
 .score{font:700 15px/1 var(--f-display);color:var(--ink2);white-space:nowrap}
 </style>
 <style>
@@ -2581,7 +2584,7 @@ var READY=Promise.all([
         ids.forEach(function(id){var o=el('option','',nameOf(id));o.value=id;o.disabled=v.some(function(y,j){return j!==k&&y===id});x.appendChild(o)});
         x.value=v[k];x.disabled=ids.length<4;
       });
-      clr.disabled=st==='ai';n.className='calc-note'+(st==='part'?' stale':'');
+      clr.disabled=st==='ai';n.className='calc-note'+(st==='part'?' stale':st==='full'&&ids.length>=4?' known':'');
       n.textContent=ids.length<4?'Servono almeno 4 Pokémon con almeno una mossa.':st==='part'?'Scegli tutti e 4 i Pokémon, oppure lascia scegliere all’IA.':
         st==='full'?(opp?'La tua IA sa dall’inizio che l’avversario porta questi 4, lead compreso.':'L’IA avversaria sa dall’inizio che porti questi 4, lead compreso.'):'';
       if(best)best.textContent=tip?'Quando sceglieva l’IA hai vinto di più con '+leadTxt(tip.v)+': '+pctOf(tip.w,tip.g)+'% di '+tip.g+' partite su '+tip.n+'. È solo un’informazione: l’IA non la usa.':'';
