@@ -33,6 +33,7 @@ const M = {
   rillaboom: () => mon('Rillaboom', 'Assault Vest', 'Grassy Surge', 'Adamant', [32, 5, 1, 0, 20, 8], ['Wood Hammer', 'Grassy Glide', 'Fake Out', 'High Horsepower']),
   raichu: () => mon('Raichu', 'Raichunite Y', 'Lightning Rod', 'Timid', [28, 0, 14, 0, 0, 24], ['Protect', 'Zap Cannon', 'Focus Blast', 'Fake Out']),
   primarina: () => mon('Primarina', 'Leftovers', 'Liquid Voice', 'Modest', [21, 0, 24, 5, 0, 16], ['Hyper Voice', 'Moonblast', 'Calm Mind', 'Protect']),
+  floette: () => mon('Floette-Eternal', 'Floettite', 'Flower Veil', 'Modest', [20, 0, 22, 5, 0, 19], ['Moonblast', 'Protect', 'Dazzling Gleam', 'Calm Mind']),
 };
 
 /* one action of a choice string: { id, target: name of the foe aimed at, ally: true if my own side, sw: name switched in } */
@@ -135,6 +136,20 @@ const POS = [
     set: (b, [i, g]) => hp(g, 0.75),
     facts: (b, [i, g], [c], t) => [t.first(c, g), t.dmg(c, g, 'stompingtantrum')[0] >= g.hp, t.dmg(c, i, 'stompingtantrum')[1] < i.hp],
     good: a => does(a[0], 'followme') && a[1].id !== 'protect' && !a[1].sw },
+  { id: 'setup-dietro-fake-out',
+    title: "Potenziarsi dietro il Fake Out del compagno",
+    answer: "Rillaboom usa Fake Out su Sneasler, Floette usa Calm Mind",
+    why: "Solo Sneasler minaccia Floette, e Fake Out lo ferma per questo turno: Regidrago coi colpi Drago non la tocca. Il turno e gratis.", src: 'utente, 25/12/2026',
+    a: ['floette', 'rillaboom', 'incineroar'], b: ['sneasler', 'regidrago', 'kingambit'], mega: [[0, 0]], fresh: true,
+    facts: (b, [f, r], [s, g], t) => [t.dmg(s, f, 'direclaw')[1] > f.hp * 0.6, t.dmg(g, f, 'earthpower')[1] < f.hp * 0.5, t.dmg(g, f, 'dragonenergy')[1] === 0],
+    good: a => does(a[0], 'calmmind') && does(a[1], 'fakeout', 'Sneasler') },
+  { id: 'setup-senza-minacce',
+    title: "Potenziarsi quando nessuno minaccia",
+    answer: "Floette usa Calm Mind",
+    why: "Ne Regidrago ne Dragonite fanno danni seri a Floette: ogni turno di Calm Mind rende piu forti tutti i colpi successivi.", src: 'utente, 25/12/2026',
+    a: ['floette', 'incineroar', 'rillaboom'], b: ['regidrago', 'dragonite', 'kingambit'], mega: [[0, 0]],
+    facts: (b, [f], [g, d], t) => [t.dmg(g, f, 'earthpower')[1] < f.hp * 0.5, t.dmg(d, f, 'extremespeed')[1] < f.hp * 0.5, t.dmg(d, f, 'dragonclaw')[1] === 0],
+    good: a => does(a[0], 'calmmind') },
   { id: 'non-rimettere-tailwind',
     title: "Tailwind già attivo",
     answer: "Qualunque mossa di Whimsicott, tranne Tailwind",

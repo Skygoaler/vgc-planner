@@ -583,8 +583,8 @@ l'IA ha giocato più volte quei 4 (`finisher` di `playOne`; con lead e back fiss
 fissati. Costa pochi millesimi, non gioca partite e non cambia quelle giocate (60 Fast-Sim identiche a prima). È una stima: la pagina lo dice.
 `a.fin` dice come vince chi chiude (mosse contro chi batte, chi supera solo grazie al piano, a chi serve il meteo, Intimidate, Fake Out che fallisce): `planSteps` di `index.html`
 ne scrive Inizio, Ostacoli, Chiusura e, per l'avversario, Come fermarlo. Le frasi si cambiano li; i dati in `matchPlan`.
-Il piano B si calcola con gli altri tre, senza chi è caduto. **Limite aperto in `gamePlans`** (trovato dal supervisore): Rage Powder vi conta come copertura anche
-contro Erba, Overcoat e Safety Goggles, che la ignorano (82 coperture su 329). Il riquadro le toglie; correggerlo nell'IA cambia le partite e va misurato.
+Il piano B si calcola con gli altri tre, senza chi è caduto. **Limite chiuso il 25/12/2026** (trovato dal supervisore): Rage Powder contava come copertura anche
+contro Erba, Overcoat e Safety Goggles, che la ignorano (82 coperture su 329). Ora lo decide `drawnBy`.
 
 ### Le partite delle flowchart (24/12/2026)
 Richiesta dell'utente: una partita vera col piano principale di chi vince, coi lead scritti nella scheda, e qualche piano alternativo. `showGames` e `pickGame` in `worker.js`, uguali per i due lati:
@@ -597,6 +597,70 @@ Da 25 a 50 KB per matchup. Le partite del campione non cambiano. `strat` e `keys
 **La Mega usata davvero (24/12/2026)**: `flow` segna la specie Mega in `fx`, il worker conta chi megaevolve per ogni scelta di 4 (`mega` in `myPicks`/`oppPicks`) e
 `matchPlan` riceve quella più frequente: con due Megapietre tra i 4 il piano mostrato fa megaevolvere quella (`gamePlans(…, only)`). Prima, coi 4 fissati e Fast-Sim, il piano
 indicava un'altra Mega in circa 45 casi su 77; ora in 0 su 29. Le partite non cambiano (30 su 30 identiche, log compreso).
+
+### Setup, stili di gioco, redirection, seconda Megapietra (25/12/2026)
+Partenza: segnalazione dell'utente, Mega Floette non usava quasi mai Calm Mind. Causa: la mossa di rado era tra i candidati e la valutazione vedeva solo due turni.
+
+**Setup** (`SETUP`, `setupWorth`, `boostWorth`, `setupCover`): un boost vale ciò che cambia contro tutti gli avversari vivi (danni fatti, danni presi, chi supera), finché chi lo ha
+resta in campo. Le mosse di setup si aggiungono ai candidati (con l'azione migliore del compagno, con Fake Out e con Follow Me / Rage Powder) **senza togliere posto agli altri**:
+quando lo toglievano, `follow-me-per-il-setup` scendeva dal 70% al 10%.
+
+**Stile dei 4 portati** (`STYLE`, campo `style` di `gamePlans`; deciso dall'utente): dipende dal matchup e dai 4, non dal team.
+| Stile | Quando | In partita (solo Deep-Sim) |
+|---|---|---|
+| `setup` | chi chiude vince dopo un uso della sua mossa di setup; il costo del turno scende se tra i 4 c'è chi lo copre (Fake Out, redirection, cure, Intimidate, schermi) | i boost di chi chiude valgono 1,5 volte, e chi chiude si preserva |
+| `offence` | Tailwind o Trick Room miei e almeno due attaccanti forti oltre a chi li mette | i turni di velocità valgono 1,4 volte; chi chiude **non** si preserva (altrimenti si sprecava l'ultimo turno di Tailwind) |
+| `balance` | il resto | come prima |
+
+Se il setupper cade, o in offence resta un solo Pokémon, si torna a balance. Coi 4 fissati lo stile si ricava dai 4 (`planOf`). Fast-Sim usa lo stile solo per scegliere 4 e lead.
+Sui top team (150 matchup): balance 85, offence 40, setup 25.
+
+**Redirection** (`drawnBy`): Rage Powder non copre più da tipi Erba, Overcoat e Safety Goggles; Stalwart, Propeller Tail e Snipe Shot ignorano tutto; Lightning Rod e Storm Drain
+contano come copertura per le mosse del loro tipo. Nel formato le mosse sono Follow Me e Rage Powder (Spotlight non c'è). Resta fuori Ally Switch (1 set nei top team).
+
+**La seconda Megapietra** (`STONE`): costa poco se la forma base ha Intimidate o porta il meteo, altrimenti secondo quanto regge i duelli contro quegli avversari. Prove: stesso team con X in forma
+base accanto a un'altra Mega, contro lo stesso team senza X (Fast-Sim, 200 partite per caso, margine circa +-11), e 164 replay pubblici.
+| Specie | X base meno senza X | Replay: megaevoluta quando entra |
+|---|---|---|
+| Raichu Y | -17,5 | 21 su 24 (X e Y) |
+| Froslass | -17,0 | 24 su 26 |
+| Scovillain / Gardevoir | -18,0 / -16,5 | - / 4 su 4 |
+| Golisopod / Gengar | -15,0 / -12,5 | 14 su 16 / 3 su 4 |
+| Camerupt | -8,5 | - |
+| Metagross / Delphox | -1,5 / -3,5 | 14 su 17 / 11 su 15 |
+| Floette / Charizard | +3,0 / +4,0 | 10 su 10 / 48 su 55 |
+| Staraptor / Salamence / Tyranitar | -5,0 / 0,0 / -4,5 | 24 su 30 / 54 su 66 / 12 su 20 |
+| Garchomp Z / Heatran / Glimmora | +2,5 / -2,5 / -3,5 | 4 su 4 / 4 su 5 / - |
+
+Latias (-22,5) viene da soli 5 team. Per Floette la prova non mostra un danno: il «sempre Mega» poggia sui replay e sul giudizio dell'utente.
+**Giudizio dell'utente (25/12/2026)**: Metagross e Delphox senza Mega sono praticamente inutili; Latias con la pietra megaevolve quasi sempre, salvo casi molto limitati; Heatran, Glimmora,
+Venusaur, Swampert e Raichu X possono restare in forma base se ha senso nel matchup. Vale più delle prove Fast-Sim qui sopra. Controllo sulle scelte (392 preview di team con 2+ pietre, 3 estrazioni):
+Delphox restava senza Mega 8 volte su 35 perché `chooseTeam` decideva la Mega coi soli duelli, ignorando il piano già scelto da `trialLead`. **Ora la Mega è quella del piano** (campo `mega` di
+`trialLead`): Delphox 0 su 35, Metagross 3 su 41, Latias 3 su 13 (un solo matchup, come Tailwind accanto a Mega Raichu), Swampert 8 su 24, Venusaur 3 su 21, Heatran e Glimmora 0.
+In 400 partite Deep-Sim, tra quelli entrati megaevolvono: Metagross 36 su 38, Delphox 12 su 14, Latias 7 su 8, Heatran 15 su 18, Glimmora 13 su 15, Venusaur 7 su 10, Swampert 7 su 11, Raichu X 6 su 6.
+Provato e scartato: un prezzo che conta anche quanto si perde senza la Mega (Metagross e Delphox perdono molto, Heatran e Swampert poco): non cambiava nessuna scelta.
+
+**Floette base accanto a Mega Raichu**: restava nel 5% delle scelte col team dell'utente. Nei 10 matchup in cui il piano la mette tra i primi quattro non rende meno: 47,2% di vittorie contro 34,7% con Mega
+Floette (Fast-Sim, 600 partite per variante, +-4,0) e 46,9% contro 41,9% (Deep-Sim, 160, +-7,7). Nei 5 in cui esiste anche un piano con Mega Raichu senza Floette: 44% contro 34% e 40% contro 30%.
+Lì la forma base toglie molto a Mega Salamence (circa il 92%). **Vietata comunque per decisione dell'utente (25/12/2026)**: `MUST_MEGA` in `ai.js`, solo Floette con la sua pietra, in `gamePlans` e
+`chooseTeam`. Se è tra i 4 megaevolve lei; unica eccezione, un replay vinto dal giocatore che chiede un'altra Mega. Scelte in forma base: 0 su 67 (top team) e 0 su 106 (team dell'utente).
+
+Lightning Rod non fa più da scusa. Col team dell'utente, Floette senza Mega accanto a Raichu passa dall'11% al 5% delle scelte (240 preview).
+
+| Misura | Risultato |
+|---|---|
+| Setup, stili e redirection contro l'IA di prima, Deep-Sim | 51,3% su 1120 (+-3,0): pari |
+| Le stesse, Fast-Sim | 49,7% su 2000 (+-2,2): pari |
+| Seconda Megapietra, Deep-Sim / Fast-Sim | 50,4% su 560 (+-4,2) / 50,9% su 2000 (+-2,2): pari |
+| La Mega decisa dal piano, Deep-Sim / Fast-Sim | 49,8% su 560 (+-4,2) / 50,0% su 2000 (+-2,2): pari; 856 controlli senza differenze, due giri identici |
+| Floette sempre Mega, Deep-Sim / Fast-Sim | 50,0% su 560 (+-4,2) / 50,0% su 2000 (+-2,2): pari; 856 controlli senza differenze, due giri identici; posizioni 72% |
+| Mosse di setup, 1120 partite Deep-Sim | Calm Mind 48 contro 5, Nasty Plot 41 / 11, Swords Dance 36 / 5, Dragon Dance 9 / 1 |
+| Team dell'utente contro 60 top team (240 partite) | Calm Mind di Floette 79 turni su 749 (prima 10 su 754); vittorie 53,3% contro 52,1%: pari |
+| Posizioni di prova (24), Deep-Sim | 72% (prima 69%) |
+| Stato della partita | 875 + 1277 controlli senza differenze, stesso seed stesso risultato |
+
+**Limiti**: gioca più da setupper, ma non vince di più in modo misurabile. `setup-dietro-fake-out` è al 35%; `fake-out-sul-setter` è sceso dal 100% al 70% (Nasty Plot al posto dell'attacco: sbagliato). Fast-Sim resta a 0% nelle due posizioni di setup.
+Una scelta rara può ancora essere rifiutata (mossa disabilitata in modo nascosto, 3 su 2000 partite nella versione vecchia).
 
 ### Banco di prova strategico (dal 22/12/2026)
 In `bench/`, solo Node e sviluppo:
@@ -712,7 +776,7 @@ le mosse, e vede un effetto solo se una di queste parti lo conta:
 |---|---|---|---|
 | **Abilità** | immunità (Flash Fire, Water Absorb, Levitate dal motore, Soundproof, Bulletproof, Wind Rider), Mold Breaker anche sulle abilità difensive; abilità che cambiano tipo o potenza (Pixilate, Aerilate, Refrigerate, Dragonize, Liquid Voice, Normalize); Focus Sash e Sturdy; redirect di Lightning Rod / Storm Drain; Intimidate all'ingresso; meteo e velocità da abilità; Prankster, Gale Wings, Triage; Psychic Terrain contro la priorità; abilità della Mega nel piano; una Mega avversaria che megaevolve nel turno conta già come Mega negli attacchi, negli stati e nella minaccia (`MEGA_P`) | `ABILITY_IMMUNE`, `estimateRaw` (eventi del motore), `redirector`, `switchInValue`, `priorityOf`, `blockedByTerrain`, `wxBenefit` | Intimidate vale solo nei cambi, non al preview oltre `supportValue`; Unaware, Good as Gold, Armor Tail / Dazzling / Queenly Majesty contro la priorità solo dal motore (non nei punteggi) |
 | **Mega** | Mega o forma base ogni turno; al preview la migliore tra «megaevolve X» e «nessuna»; redirect perso con la Mega | `megaOf`, `megaGain`, `megaSlot`, `withMegas`, `withNoMega`, `shieldValue`, `shieldPreview` | velocità della Mega dal turno dopo (motore corretto, stime del primo turno sulla forma base) |
-| **Strategia del team** | piani da set: meteo con chi lo porta e chi ne approfitta, Trick Room, Tailwind, Aurora Veil in neve, perish trap; lead che avvia il piano; mossa del piano sempre tra i candidati; lead, back e Mega dai replay vinti del giocatore contro un team simile (70% delle partite, `want`) | `previewInfo`, `planBonus`, `chooseTeam`, `planTerm`, `PLAN_MOVES` | nessun piano per campi (Psychic/Grassy Surge solo +0,25 al preview), setup (Calm Mind, Swords Dance, Dragon Dance) e schermi; al team preview la scelta dei 4 usa ancora anche il bonus fisso di `wxBenefit` (`planBonus`), oltre ai matchup ricalcolati nel meteo |
+| **Strategia del team** | piani da set: meteo con chi lo porta e chi ne approfitta, Trick Room, Tailwind, Aurora Veil in neve, perish trap; lead che avvia il piano; mossa del piano sempre tra i candidati; lead, back e Mega dai replay vinti del giocatore contro un team simile (70% delle partite, `want`) | `previewInfo`, `planBonus`, `chooseTeam`, `planTerm`, `PLAN_MOVES` | nessun piano per campi (Psychic/Grassy Surge solo +0,25 al preview), schermi (il setup c'è dal 25/12/2026); al team preview la scelta dei 4 usa ancora anche il bonus fisso di `wxBenefit` (`planBonus`), oltre ai matchup ricalcolati nel meteo |
 | **Mosse di stato** | Protect (minaccia, non due di fila), Fake Out, Follow Me / Rage Powder, Helping Hand, Encore, Substitute, Parting Shot, boost su di sé, meteo, cura; stati con le immunità del bersaglio (sonno 30, scottatura sui fisici, paralisi per la velocità, veleno 16); Wide / Quick Guard, schermi, Haze, Trick, Coaching, Taunt, Yawn con un valore proprio | `scoreStatus`, `statusBlocked`, `statusValue`, `guardValue`, `screenValue`, `hazeValue`, `trickValue`, `coachingValue`, `tauntValue`, Fake Out in `actionsFor` | punteggio generico ancora per Disable, Imprison, Fake Tears, Charm, Soak, Skill Swap, Psych Up, Leech Seed, Destiny Bond (1-4 set ciascuna); Encore non vede le mosse di stato non ancora usate; Trick con strumenti Choice scelta di rado (attaccanti forti) |
 | **Effetti secondari** | stati, tentennamento, confusione, cali e aumenti al loro valore atteso | `secondaryValue`, `dropValue`, `secChance` | Throat Chop, Psychic Noise, effetti al contatto (Static, Flame Body, Poison Touch) e Stench solo dal motore; un solo esito per turno nella ricerca |
 | **Controllo del danno** | Protect contro i colpi forti e per prendere tempo (avversario KO a fine turno, Tailwind / Trick Room / meteo avversari; inutile se vado KO a fine turno); Wide Guard contro gli spread e Quick Guard contro la priorità degli avversari in campo; schermi per la categoria che gli avversari usano; redirect, Intimidate nei cambi, cambi difensivi; schermi e scottatura nella corsa ai danni (via `getDamage`) | `scoreStatus`, `stallValue`, `guardValue`, `screenValue`, `switchInValue`, `quickSwitches`, `evaluate` | gli schermi valgono solo per i Pokémon in campo, non per i turni seguenti né per chi è in panchina |

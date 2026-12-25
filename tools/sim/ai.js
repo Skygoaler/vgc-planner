@@ -52,6 +52,12 @@
   const REDIRECT = { lightningrod: 'Electric', stormdrain: 'Water' };
   const PROTECT = new Set(['protect', 'detect', 'spikyshield', 'kingsshield', 'banefulbunker', 'obstruct', 'silktrap', 'burningbulwark']);
   const REDIRECT_MOVES = new Set(['followme', 'ragepowder', 'spotlight']);
+  // Does a redirection move draw move m of src? Never a spread move; Rage Powder not from Grass types, Overcoat and Safety Goggles.
+  const NO_FOLLOW_AB = ['stalwart', 'propellertail'];
+  function drawnBy(battle, id, src, m) {
+    if (!m || isSpread(m, battle, src) || m.id === 'snipeshot' || NO_FOLLOW_AB.includes(src.ability)) return false;
+    return id !== 'ragepowder' || !(src.hasType('Grass') || src.ability === 'overcoat' || src.item === 'safetygoggles');
+  }
   const SINGLE_TARGET = new Set(['normal', 'any', 'adjacentFoe', 'randomNormal']);
 
   // ---------- damage estimate with the simulator formula, without side effects ----------
@@ -317,6 +323,55 @@
     return { dmg: hits[0].dmg + (hits[1] ? hits[1].dmg * 0.5 : 0), top: hits[0] };
   }
 
+  // ---------- setup (Calm Mind, Swords Dance, Dragon Dance...) ----------
+  // A boost lasts as long as its user stays on the field, so its value is in the foes still to beat, not in the next two
+  // turns. setupWorth: what the boosts of p change against each living foe: share of HP it takes more, share it loses
+  // less, foes it now outspeeds. A foe on the bench counts fully, one on the field less (the damage race sees it already).
+  const SETUP = { field: 0.6, speed: 0.25, value: 0.35, most: 4, least: 0.15 };
+  const coversSetup = x => x.id === 'fakeout' && x.score > 0 || REDIRECT_MOVES.has(x.id);
+  const setupBoosts = m => m.category !== 'Status' ? null : m.boosts && m.target === 'self' ? m.boosts : m.self && m.self.boosts || null;
+  const isSetup = m => { const b = setupBoosts(m); return !!b && ['atk', 'def', 'spa', 'spd', 'spe'].some(k => b[k] > 0); };
+  function withBoosts(p, boosts, fn) {
+    const old = p.boosts; p.boosts = boosts;
+    try { return fn(); } finally { p.boosts = old; }
+  }
+  function setupWorth(battle, p, from, to) {
+    const foes = p.side.foe.pokemon.filter(alive), tr = !!battle.field.pseudoWeather.trickroom;
+    const look = bo => withBoosts(p, bo, () => {
+      const v = speedOf(p);
+      return foes.map(q => {
+        const x = speedOf(q);
+        return [Math.min(1, bestHit(battle, p, q).dmg / Math.max(1, q.hp)), Math.min(1, bestHit(battle, q, p).dmg / Math.max(1, p.hp)), (tr ? v < x : v > x) ? 1 : 0];
+      });
+    });
+    const A = look(from), B = look(to);
+    return foes.reduce((t, q, j) => t + (q.isActive ? SETUP.field : 1) * (B[j][0] - A[j][0] + A[j][1] - B[j][1] + SETUP.speed * (B[j][2] - A[j][2])), 0);
+  }
+  // What the boosts already taken are worth to the side of p.
+  function boostWorth(battle, p) {
+    const bo = p.boosts;
+    if (!(bo.atk > 0 || bo.def > 0 || bo.spa > 0 || bo.spd > 0 || bo.spe > 0)) return 0;
+    const flat = Object.assign({}, bo);
+    for (const k of ['atk', 'def', 'spa', 'spd', 'spe']) flat[k] = Math.min(0, bo[k]);
+    return Math.max(0, setupWorth(battle, p, flat, bo));
+  }
+  // Score of a setup move: its worth, less the more the foes hurt me now (threat: damage as a fraction of my HP).
+  function setupScore(gain, threat) { return threat >= 1 ? 2 : 10 + 120 * Math.min(1.2, gain) * (1 - 0.6 * threat); }
+  // The partner opens the turn for the setup: Fake Out stops a foe, Follow Me takes the single-target hits.
+  function setupCover(ctx, me, a, b) {
+    if (!a.gain || b.kind !== 'move') return 0;
+    let foes = ctx.foes.filter(alive);
+    if (b.id === 'fakeout' && b.score > 0) foes = foes.filter(f => f !== ctx.foes[b.loc - 1]);
+    else if (!REDIRECT_MOVES.has(b.id)) return 0;
+    let th = foes.length ? threatOn(ctx.battle, me, foes) : { dmg: 0 };
+    // what still hits: the foes whose best attack is not drawn (spread moves, a Grass type through Rage Powder)
+    if (REDIRECT_MOVES.has(b.id)) {
+      const left = foes.filter(f => { const h = bestHit(ctx.battle, f, me); return h.id && !drawnBy(ctx.battle, b.id, f, ctx.battle.dex.moves.get(h.id)); });
+      th = left.length ? threatOn(ctx.battle, me, left) : { dmg: 0 };
+    }
+    return Math.max(0, setupScore(a.gain, th.dmg / Math.max(1, me.hp)) - a.score);
+  }
+
   // ---------- scoring of one action ----------
   // ctx: {battle, side, me, ally, foes, threat(map), turn}
   function targetsOf(ctx, m, targetLoc) {
@@ -556,7 +611,7 @@
       const allyDanger = tha.dmg / Math.max(1, ally.hp);
       if (allyDanger < 1) return { score: allyDanger > 0.5 ? 18 : 4 };
       // together the foes may knock me out: still good when I take the hit meant for the partner
-      if (tha.top && tha.top.id && isSpread(battle.dex.moves.get(tha.top.id), battle, tha.top.src)) return { score: 6 }; // spread moves are not redirected
+      if (tha.top && tha.top.id && !drawnBy(battle, id, tha.top.src, battle.dex.moves.get(tha.top.id))) return { score: 6 }; // spread moves are not redirected
       const top = tha.top && tha.top.id ? estimate(battle, tha.top.src, me, tha.top.id, false) : me.hp;
       if (threatened < 1) return { score: 45 };
       return { score: top < me.hp ? 30 : 24 }; // 24: still a candidate (TACTICS), the table decides if the trade is good
@@ -569,12 +624,12 @@
     }
     if (id === 'substitute') return { score: hpFrac > 0.5 && threatened < 0.5 && !me.volatiles.substitute ? 18 : -5 };
     if (id === 'partingshot') return { score: 15 };
-    if (m.boosts && m.target === 'self' || (m.self && m.self.boosts && m.category === 'Status')) {
-      const b = m.boosts || m.self.boosts;
-      const total = Object.values(b).reduce((s, x) => s + x, 0);
-      const cur = Math.max(me.boosts.atk, me.boosts.spa);
-      if (threatened >= 0.8 || cur >= 2) return { score: 2 };
-      return { score: 10 + 9 * total };
+    if (isSetup(m)) {
+      const b = setupBoosts(m), to = Object.assign({}, me.boosts);
+      for (const k in b) to[k] = Math.max(-6, Math.min(6, to[k] + b[k]));
+      if (Math.max(...Object.keys(b).filter(k => b[k] > 0).map(k => me.boosts[k])) >= SETUP.most) return { score: 2 };
+      const gain = Math.max(0, setupWorth(battle, me, me.boosts, to));
+      return { score: setupScore(gain, threatened), gain };
     }
     if (m.weather && WX_AB[m.weather]) {
       // the team's weather: worth a turn when its Pokemon profit (and the foes' weather goes away)
@@ -861,7 +916,7 @@
             r.score += immune ? -20 : 25 + 30 * th;
           }
         }
-        out.push({ slot: i, kind: 'move', k: k + 1, loc: needsTarget && loc !== null ? loc : null, id: m.id, score: r.score, dealt: r.dealt || [], pib: !!r.pib });
+        out.push({ slot: i, kind: 'move', k: k + 1, loc: needsTarget && loc !== null ? loc : null, id: m.id, score: r.score, dealt: r.dealt || [], pib: !!r.pib, gain: r.gain || 0 });
       }
     });
     // voluntary switch when the Pokemon is in danger and does little
@@ -1252,6 +1307,10 @@
       if (wide) {
         const keep = acts.slice(0, 5);
         for (const x of acts) if (TACTICS.has(x.id) && x.score >= 24 && !keep.includes(x)) keep.push(x);
+        for (const x of acts) if (x.gain > SETUP.least && !keep.includes(x)) keep.push(x);
+        // with a setup beside it, the partner's Fake Out and Follow Me are always looked at
+        const mate = side.active[1 - i];
+        if (alive(mate) && mate.moveSlots.some(q => isSetup(battle.dex.moves.get(q.id)))) for (const x of acts) if (coversSetup(x) && !keep.includes(x)) keep.push(x);
         const prot = acts.find(a => PROTECT.has(a.id));
         if (prot && !keep.includes(prot)) keep.push(prot);
         const ar = req.active[i];
@@ -1277,6 +1336,7 @@
           else if (x.d + y.d >= x.t.hp) s += 35;
         }
       }
+      s += setupCover(ctx0, side.active[0], a, b) + setupCover(ctx0, side.active[1], b, a);
       s += helped(side, a, b) + helped(side, b, a) - wasted(battle, a, b) - wasted(battle, b, a);
       pairs.push({ a, b, s, choice: pairChoice(side, req, a, b, megaI), megaI });
     }
@@ -1332,6 +1392,7 @@
           else if (x.d + y.d >= x.t.hp) s += 35; // double target for the KO
         }
       }
+      s += setupCover(ctx0, side.active[0], a, b) + setupCover(ctx0, side.active[1], b, a);
       s += helped(side, a, b) + helped(side, b, a) - wasted(battle, a, b) - wasted(battle, b, a);
       pairs.push({ a, b, s });
     }
@@ -1350,7 +1411,7 @@
   // that is what makes it Protect when the foe will hit, attack into a predictable Protect less often, etc.
   // The idea (candidates x replies table, engine stepping, regret matching) follows the search of the mikumiku bot
   // described by its author; the code is ours.
-  const SEARCH_DEFAULTS = { mode: 'search', depth: 1, race: 2, width: 5, iters: 400, seeds: 1, alive: 0.35, blend: 0.65, plan: 1, roles: 1, hide: 1 };
+  const SEARCH_DEFAULTS = { mode: 'search', depth: 1, race: 2, width: 5, iters: 400, seeds: 1, alive: 0.35, blend: 0.65, plan: 1, roles: 1, hide: 1, setup: SETUP.value };
 
   function snapshotJSON(battle) {
     const keep = battle.__vgcSearch;
@@ -1429,7 +1490,9 @@
   const ROLE = { finisher: 0.4, only: 0.25, obstacle: 0.25, keep: 0.6 };
   function rolesNow(battle, si, mineLook, D) {
     const side = battle.sides[si], M = side.pokemon.filter(alive), Q = side.foe.pokemon.filter(alive);
-    const g = mineLook && GAME_PLAN.get(side), planned = g && g.pKey;
+    // the finisher is spared by setup and balance; offence spends its attackers while the speed is on its side (sparing them wasted
+    // the last turn of Tailwind). A plan read from four fixed by the user gives the style only.
+    const g = mineLook && GAME_PLAN.get(side), planned = g && (g.style === 'setup' || g.style === 'balance' && !g.read) && g.pKey;
     let best = null;
     M.forEach((p, i) => {
       let s = whoKey(p) === planned ? ROLE.keep : 0; const obs = [];
@@ -1456,11 +1519,29 @@
       });
     } finally { if (own === undefined) delete battle.__sig; else battle.__sig = own; }
   }
+  // The plan of a side whose four were not chosen from a plan (fixed by the user or taken from its replays): read once, from its four
+  // against the foes as this side knows them.
+  function planOf(battle, side) {
+    if (GAME_PLAN.has(side)) return GAME_PLAN.get(side);
+    if (side.pokemon.length > 4 || !side.pokemon.every(alive) || !side.foe.pokemon.every(alive)) return null;
+    const g = gamePlans(battle, side)[0], p = g ? Object.assign({}, g, { pKey: whoKey(side.pokemon[g.p]), read: true }) : null;
+    GAME_PLAN.set(side, p);
+    return p;
+  }
+  // The style in play now, for evaluate: a setup plan lasts while its Pokemon stands, an offence plan while there are two Pokemon
+  // to use the speed; then the side plays as balance.
+  function styleNow(battle, side) {
+    const g = GAME_PLAN.get(side); if (!g) return null;
+    const live = side.pokemon.filter(alive);
+    if (g.style === 'setup') return live.some(p => whoKey(p) === g.pKey) ? { key: g.pKey } : null;
+    return g.style === 'offence' && live.length > 1 ? { clock: STYLE.clock } : null;
+  }
   function whoKey(p) { return p.side.n + p.set.species; } // one of each species per team; nicknames may repeat
   function planWeights(battle) {
     const D = duelsNow(battle), key = whoKey;
     return [0, 1].map(look => {
-      const w = new Map(), add = (p, v) => w.set(key(p), w.get(key(p)) + v);
+      const w = new Map(); w.style = styleNow(battle, battle.sides[look]);
+      const add = (p, v) => w.set(key(p), w.get(key(p)) + v);
       for (const s of battle.sides) for (const p of s.pokemon) w.set(key(p), 1);
       for (const si of [0, 1]) {
         const g = rolesNow(battle, si, si === look, D[si]);
@@ -1483,13 +1564,15 @@
     const ALIVE = w && w.alive !== undefined ? w.alive : 0.35, BLEND = w && w.blend !== undefined ? w.blend : 0.65;
     if (b.ended) { const v = b.winner === b.sides[0].name ? 2 : b.winner === b.sides[1].name ? -2 : 0; return views ? [v, v] : v; }
     const PLAN = w && w.plan !== undefined ? w.plan : 1;
-    const plan = PLAN ? PLAN * planTerm(b) / 4 : 0; // win conditions: weather, Tailwind, Trick Room turns left
+    // win conditions: weather, Tailwind, Trick Room turns left; the turns of speed count more for a side that plays offence
+    const wxT = PLAN ? PLAN * weatherTerm(b) / 4 : 0, spT = PLAN ? PLAN * speedTerm(b) / 4 : 0, plan = wxT + spT;
+    const planIn = W => W.style && W.style.clock ? wxT + spT * W.style.clock : plan;
     const hp = new Map();
     for (const s of b.sides) for (const p of s.pokemon) hp.set(p, alive(p) ? p.hp : 0);
     const material = (s, h, W) => s.pokemon.reduce((t, p) => t + (h.get(p) > 0 ? (W ? W.get(whoKey(p)) || 1 : 1) * (ALIVE + (1 - ALIVE) * h.get(p) / p.maxhp) : 0), 0);
     const diff = W => material(b.sides[0], hp, W) - material(b.sides[1], hp, W);
     const now = views ? views.map(diff) : diff();
-    if (!race) return views ? now.map(v => v / 4 + plan) : now / 4 + plan;
+    if (!race) return views ? now.map((v, i) => v / 4 + planIn(views[i])) : now / 4 + plan;
     const acts = b.sides[0].active.concat(b.sides[1].active).filter(alive);
     b.__sig = fieldSig(b);
     const plans = new Map();
@@ -1546,8 +1629,18 @@
         if (h > 0) hp.set(a, Math.max(0, Math.min(a.maxhp, h + residualOf(b, a))));
       }
     }
-    const end = (n, l) => ((1 - BLEND) * n + BLEND * l) / 4 + plan;
-    return views ? views.map((W, i) => end(now[i], diff(W))) : end(now, diff());
+    // boosts last beyond these two turns: worth what they change against the foes left, if their user is still standing
+    const SET = w && w.setup !== undefined ? w.setup : SETUP.value;
+    const grown = []; // [who, value for side 0]
+    if (SET) {
+      b.__sig = fieldSig(b);
+      for (const a of acts) if (hp.get(a) > 0) { const v = boostWorth(b, a); if (v) grown.push([whoKey(a), (a.side === b.sides[0] ? 1 : -1) * v * hp.get(a) / a.maxhp]); }
+      delete b.__sig;
+    }
+    // a side that plays setup cares more for the boosts of its own finisher
+    const grew = W => grown.reduce((t, [k, v]) => t + v * (W && W.style && W.style.key === k ? STYLE.keep : 1), 0);
+    const end = (n, l, W) => ((1 - BLEND) * n + BLEND * l + SET * grew(W)) / 4 + (W ? planIn(W) : plan);
+    return views ? views.map((W, i) => end(now[i], diff(W), W)) : end(now, diff());
   }
 
   // HP an active Pokemon gains (+) or loses (-) at the end of a turn, as the engine does it (Champions: Salt Cure 1/16,
@@ -1614,7 +1707,9 @@
     return Math.max(...bench.map(q => matchup(battle, q, foes) + switchInValue(battle, q, foes) / 40)) - matchup(battle, p, foes);
   }
   function candidatesOf(battle, side, width) {
-    const pairs = scoredPairs(battle, side, true);
+    // setups come on top of the other candidates (grow, below), never in their place
+    const all = scoredPairs(battle, side, true), calm = all.filter(p => !(p.a.gain > SETUP.least) && !(p.b.gain > SETUP.least));
+    const pairs = calm.length ? calm : all;
     const out = [], seen = new Set();
     const add = p => { if (p && !seen.has(p.choice) && out.length < width) { seen.add(p.choice); out.push(p.choice); } };
     const top = pairs.slice(0, Math.max(3, width - 4));
@@ -1636,6 +1731,13 @@
         done.add(x.slot + x.id); put(p);
       }
     }
+    // a setup that is worth it is always tried, with the partner's best action and with each cover (Fake Out, Follow Me):
+    // the table decides whether the turn is free (the quick scores cannot see it)
+    const grow = [];
+    for (const i of [0, 1]) {
+      const of = p => i ? [p.b, p.a] : [p.a, p.b], mine = all.filter(p => of(p)[0].gain > SETUP.least);
+      for (const p of [mine.find(p => of(p)[1].kind !== 'switch' && !PROTECT.has(of(p)[1].id)), mine.find(p => of(p)[1].id === 'fakeout' && of(p)[1].score > 0), mine.find(p => REDIRECT_MOVES.has(of(p)[1].id))]) if (p && !grow.includes(p.choice)) grow.push(p.choice);
+    }
     if (foeClockEnds(battle, side)) put(pairs.find(p => PROTECT.has(p.a.id) && PROTECT.has(p.b.id) && p.a.score > 5 && p.b.score > 5));
     // one of each kind the opponent must reckon with: Protect in each slot, a switch in each slot. The slot in the worse
     // match-up comes first (Sneasler after Salamence's Intimidate), wherever it stands; the other one's switch is tried
@@ -1651,7 +1753,8 @@
       if (p && !seen.has(p.choice)) { seen.add(p.choice); out.push(p.choice); }
     }
     for (const i of order) { const p = need[i] > SWITCH_NEED && leave(i); if (p && !seen.has(p.choice)) { seen.add(p.choice); out.push(p.choice); } }
-    out.push(...extra.filter(c => !out.includes(c)));
+    out.push(...extra.concat(grow).filter((c, i, l) => !out.includes(c) && l.indexOf(c) === i));
+    grow.forEach(c => seen.add(c));
     // a hit that a foe's Lightning Rod / Storm Drain would pull only while it stays in its base form: the foe's Mega
     // Evolution would open it, so it is tried too (the foe's table then sees what Mega Evolving costs it)
     const open = pairs.find(p => (p.a && p.a.pib) || (p.b && p.b.pib));
@@ -1663,7 +1766,7 @@
     if (can.length) {
       let extra = 0;
       for (const ch of out.slice(0, 2)) {
-        const p = pairs.find(q => q.choice === ch);
+        const p = all.find(q => q.choice === ch);
         if (!p) continue;
         for (const m of [-1].concat(can)) {
           if (m === p.megaI || extra >= 3) continue;
@@ -1789,7 +1892,9 @@
   }
   // planWeights in the eyes of `side`, averaged over the scenarios.
   function planWeightsIn(battle, side, sc) {
+    withBack(battle, side, sc[0].back, () => planOf(battle, side));
     const si = battle.sides.indexOf(side), W = sc.map(x => withBack(battle, side, x.back, () => planWeights(battle)[si])), out = new Map();
+    out.style = W[0].style;
     for (const w of W) for (const k of w.keys()) if (!out.has(k)) out.set(k, W.reduce((t, x, i) => t + sc[i].w * (x.has(k) ? x.get(k) : 1), 0));
     return out;
   }
@@ -1846,7 +1951,7 @@
     // the key does not change when the first side sends its choice (inputLog does): the second side reads the
     // table made before any choice of the turn, so it never sees the other side's choice
     // (the options are part of the key: two sides with different settings each make their own table)
-    const key = battle.turn + '|' + battle.requestState + '|' + battle.log.length + '|' + [opts.depth, opts.race, opts.width, opts.iters, opts.seeds, opts.alive, opts.blend, opts.plan, opts.roles].join(',');
+    const key = battle.turn + '|' + battle.requestState + '|' + battle.log.length + '|' + [opts.depth, opts.race, opts.width, opts.iters, opts.seeds, opts.alive, opts.blend, opts.plan, opts.roles, opts.setup].join(',');
     const cache = battle.__vgcSearch;
     if (cache && cache.key === key) return cache;
     const width = opts.width;
@@ -1854,6 +1959,7 @@
     const json = snapshotJSON(battle);
     const seeds = [];
     for (let k = 0; k < opts.seeds; k++) seeds.push(seedFrom(rnd));
+    if (opts.roles) battle.sides.forEach(s => planOf(battle, s));
     const views = opts.roles ? planWeights(battle) : null, w = views ? Object.assign({}, opts, { views }) : opts;
     const cells = cands[0].map(c0 => cands[1].map(c1 => {
       let tot = [0, 0], bad = 0;
@@ -2033,6 +2139,7 @@
   // Mega form); the foes that stop it are obstacles, each to be removed by a team-mate. No game is played: every pair of
   // Pokemon is compared by turns to KO and by who moves first, with the engine's damage. A plan is the four Pokemon in which
   // each one has a task, so an obstacle counts as removed only if who removes it is brought too.
+  const STONE = { low: 0.5, high: 2.5, good: -0.2, bad: -0.35 }; // price (times PLAN.stone) of a stone that will not be used, by the mean duel of the base form
   const PLAN = { remove: 0.55, speed: 0.5, selfSet: 0.4, risk: 0.5, second: 0.3, support: 0.5, plans: 3, pairs: 8, veil: 2 / 3, perish: 1.2, stone: 0.4, cover: 0.25, answer: 0.2, both: 0.6 };
   // moves whose power falls with the user's HP: moving second they hit after the foe's blow
   const INTIM_PROOF = new Set(['clearbody', 'whitesmoke', 'fullmetalbody', 'hypercutter', 'innerfocus', 'owntempo', 'oblivious', 'scrappy', 'guarddog', 'defiant', 'competitive', 'mirrorarmor']);
@@ -2069,12 +2176,26 @@
       const mineHit = (p, q) => { const h = hit(p, q); if (phys(h)) h.f *= scared(p, q); return h; };
       return {
         // what the foe's best hit on p would do to a redirector of mine (null: it cannot be redirected)
-        cover: mine.map(rd => rd.moveSlots.some(s => REDIRECT_MOVES.has(s.id)) ? mine.map(p => foes.map(q => {
-          const h = bestHit(battle, q, p), m = h.id && battle.dex.moves.get(h.id);
-          return !m || rd === p || isSpread(m, battle, q) ? null : estimate(battle, q, rd, m.id, false) / rd.maxhp;
-        })) : null),
+        // (Follow Me, Rage Powder, or Lightning Rod / Storm Drain for a move of their type, which then does nothing)
+        cover: mine.map(rd => {
+          const ids = rd.moveSlots.map(s => s.id).filter(id => REDIRECT_MOVES.has(id)), type = REDIRECT[planAbility(battle, rd)];
+          return !ids.length && !type ? null : mine.map(p => foes.map(q => {
+            const h = bestHit(battle, q, p), m = h.id && battle.dex.moves.get(h.id);
+            if (!m || rd === p) return null;
+            if (type && SINGLE_TARGET.has(m.target) && !NO_REDIRECT_AB.includes(planAbility(battle, q)) && m.id !== 'snipeshot' && moveType(battle, q, m) === type) return 0;
+            return ids.some(id => drawnBy(battle, id, q, m)) ? estimate(battle, q, rd, m.id, false) / rd.maxhp : null;
+          }));
+        }),
         out: mine.map(p => foes.map(q => mineHit(p, q))), in: mine.map(p => foes.map(q => hit(q, p))),
         spe: mine.map(p => speedPlain(battle, p)), foe: foes.map(q => speedPlain(battle, q)),
+        // the same match-ups after one use of its setup move
+        grow: mine.map(p => {
+          const m = setupOf(battle, p); if (!m) return null;
+          const b = setupBoosts(m), to = Object.assign({}, p.boosts), spe = speedPlain(battle, p);
+          for (const k in b) to[k] = Math.max(-6, Math.min(6, to[k] + b[k]));
+          const r = n => n >= 0 ? (2 + n) / 2 : 2 / (2 - n);
+          return withBoosts(p, to, () => ({ out: foes.map(q => mineHit(p, q)), in: foes.map(q => hit(q, p)), spe: spe * r(to.spe) / r(p.isActive ? to.spe - (b.spe || 0) : 0) }));
+        }),
       };
     };
     const T = {};
@@ -2086,9 +2207,27 @@
     } finally { fd.weather = w0; }
     return { T, setters, foeW };
   }
-  // The best plans of a side, best first, one per finisher and speed control:
+  // ---------- the style of a four: setup, offence, balance (user, 25/12/2026) ----------
+  // The same team plays differently from one match-up to the next, so the style belongs to the plan and its four, not to the team:
+  // setup: one Pokemon boosts and wins, the others protect it (Fake Out, redirection, healing, Intimidate, screens);
+  // offence: my Tailwind or Trick Room with at least two strong attackers that use it; balance: everything else.
+  // turn: price of the turn spent; bare: how much more the foes' blows count when nobody covers that turn; keep, clock: in battle.
+  const STYLE = { turn: 0.5, bare: 1.5, covered: 0.5, aid: 0.15, strong: 0.45, keep: 1.5, clock: 1.4 };
+  const HEAL_ALLY = new Set(['healpulse', 'lifedew', 'pollenpuff', 'floralhealing', 'junglehealing', 'lunarblessing']);
+  const setupOf = (battle, p) => /^choice|^assaultvest/.test(p.item) ? null : p.moveSlots.map(q => battle.dex.moves.get(q.id)).find(isSetup) || null;
+  // What p does for a partner that sets up, 0..2. draws: share (0..1) of the foes whose best hit on the partner p draws away
+  function aidOf(p, draws) {
+    const has = f => p.moveSlots.some(q => f(q.id));
+    return Math.min(2, (has(id => id === 'fakeout') ? 1 : 0) + (draws === undefined ? (has(id => REDIRECT_MOVES.has(id)) ? 1 : 0) : Math.min(1, 1.5 * draws)) + (has(id => HEAL_ALLY.has(id)) || p.ability === 'hospitality' ? 0.5 : 0)
+      + (p.ability === 'intimidate' ? 0.5 : 0) + (has(id => id === 'reflect' || id === 'lightscreen' || id === 'auroraveil') ? 0.5 : 0));
+  }
+  // The best plans of a side, best first, one per finisher and speed control (or setup):
   // { p, mega, speed ''|tailwind|trickroom, setter, weather, wxSetter, sub, beats, obstacles: [{ foe, by }], open, second, s }
   // (indexes in the team; mega, veil (who uses Aurora Veil) and the setters are -1 when there is none; perish: a perish trap)
+  // Species never brought to stay in their base form when they hold their Mega Stone, by the user's decision (25/12/2026) and against
+  // the estimates (README, "La seconda Megapietra"). A Mega that the player's replays ask for stands.
+  const MUST_MEGA = new Set(['floette']);
+  const mustMega = (battle, p) => MUST_MEGA.has(toId(p.species.baseSpecies)) && !!megaOf(battle, p);
   function gamePlans(battle, side, only) { // only: just the plans where this Pokemon Mega Evolves (for the page)
     const mine = side.pokemon, foes = side.foe.pokemon, n = mine.length, size = Math.min(4, n);
     const { T, setters, foeW } = matchupTables(battle, side);
@@ -2099,6 +2238,7 @@
     const conds = [];
     for (const speed of ['', 'tailwind', 'trickroom']) for (const setter of speed ? [...mine.keys()].filter(i => has(i, speed)) : [-1]) {
       conds.push({ speed, setter, weather: '', wxSetter: -1, mega: null });
+      if (!speed) for (const i of mine.keys()) if (setupOf(battle, mine[i])) conds.push({ speed, setter, weather: '', wxSetter: -1, mega: null, grow: i });
       for (const W of Object.keys(setters)) for (const x of setters[W]) {
         const c = { speed, setter, weather: W, wxSetter: x.i, mega: x.mega ? x.i : null };
         conds.push(c);
@@ -2106,9 +2246,19 @@
         if (W === 'snowscape' || W === 'snow') for (const v of mine.keys()) if (has(v, 'auroraveil')) conds.push(Object.assign({ veil: v }, c));
       }
     }
-    // a second Mega Stone is a Pokemon without an item: only one that already does its job in base form is worth the place
-    const stone = mine.map(p => !megaOf(battle, p) ? 0 : ['lightningrod', 'stormdrain', 'intimidate'].includes(p.ability) || WX_SET_AB[p.ability] ? 0.5 : 1);
+    // A second Mega Stone is a Pokemon without an item that stays in its base form: worth the place only if that form does a job by
+    // itself, by its ability on entry (Intimidate, weather) or by how it stands against these foes. Below STONE.bad the place is
+    // wasted (README, "La seconda Megapietra"). Lightning Rod is no excuse: what it draws is already in the covers of the plan.
+    const stone = mine.map((p, i) => {
+      if (!megaOf(battle, p)) return 0;
+      if (p.ability === 'intimidate' || WX_SET_AB[p.ability]) return STONE.low;
+      const t = T[''][0], q = foes.reduce((x, y, j) => { const a = t.out[i][j], d = t.in[i][j]; return x + duel(a, d, a.pr !== d.pr ? a.pr > d.pr : t.spe[i] > t.foe[j]); }, 0) / Math.max(1, foes.length);
+      return STONE.low + (STONE.high - STONE.low) * Math.max(0, Math.min(1, (STONE.good - q) / (STONE.good - STONE.bad)));
+    });
     const sup = mine.map(p => supportValue(battle, p)), subs = combos(n, size), best = new Map();
+    // with only four left, another Mega already chosen (a replay of the player, the page's question) stands
+    const chosen = n > size ? undefined : only !== undefined ? mine[only] : MEGA_PLAN.get(side);
+    const must = [...mine.keys()].filter(i => mustMega(battle, mine[i]) && (!chosen || chosen === mine[i]));
     for (const c of conds) for (const mega of c.mega !== null ? [c.mega] : megas) {
       if (only !== undefined && mega !== only) continue;
       // The weather is not mine alone: a foe that sets another one fights in it, and the others may too. My setter keeps the
@@ -2116,8 +2266,8 @@
       const holds = c.wxSetter >= 0 && c.wxSetter === mega && WX_SET_AB[mine[mega].ability] === c.weather;
       const others = [...new Set(foeW.filter(W => W && W !== c.weather))];
       const one = (i, j, W, tw) => {
-        const t = T[W][i === mega ? 1 : 0], a = t.out[i][j], d0 = t.in[i][j], d = c.veil === undefined ? d0 : Object.assign({}, d0, { f: d0.f * PLAN.veil });
-        const x = t.spe[i] * (c.speed === 'tailwind' ? 2 : 1), y = t.foe[j] * (tw ? 2 : 1);
+        const t = T[W][i === mega ? 1 : 0], g = i === c.grow ? t.grow[i] : null, a = (g ? g.out : t.out[i])[j], d0 = (g ? g.in : t.in[i])[j], d = c.veil === undefined ? d0 : Object.assign({}, d0, { f: d0.f * PLAN.veil });
+        const x = (g ? g.spe : t.spe[i]) * (c.speed === 'tailwind' ? 2 : 1), y = t.foe[j] * (tw ? 2 : 1);
         return duel(a, d, a.pr !== d.pr ? a.pr > d.pr : c.speed === 'trickroom' ? x < y : x > y);
       };
       const val = i => foes.map((q, j) => {
@@ -2129,14 +2279,18 @@
       });
       const D = mine.map((p, i) => val(i)), base = T[c.weather || ''];
       const hurts = (i, j) => { const t = T[foeW[j] || c.weather || ''][i === mega ? 1 : 0]; return Math.min(1, t.in[i][j].f * (c.veil === undefined ? 1 : PLAN.veil)); };
-      const cover = (r, i, j) => { const t = base[i === mega ? 1 : 0], v = t.cover[r] && t.cover[r][i][j]; return v !== null && v !== undefined && v < 0.5; };
+      const cover = (r, i, j) => { const t = base[i === mega || r === mega ? 1 : 0], v = t.cover[r] && t.cover[r][i][j]; return v !== null && v !== undefined && v < 0.5; };
       // the setter must live long enough to act: foes that KO it before it moves (Prankster and Focus Sash count)
       let risk = 0;
       if (c.setter >= 0) {
         const t = T[c.weather][c.setter === mega ? 1 : 0], mv = battle.dex.moves.get(c.speed), pr = priorityOf(battle, mine[c.setter], mv);
         risk = foes.filter((q, j) => { const d = t.in[c.setter][j]; return d.f >= 0.95 && (d.pr > pr || (d.pr === pr && t.foe[j] > t.spe[c.setter])); }).length / foes.length;
       }
+      // the blows the setup turn costs: how hard the foes hit it, on average, before the boost
+      const open = c.grow === undefined ? 0 : foes.reduce((t, q, j) => t + hurts(c.grow, j), 0) / Math.max(1, foes.length);
       for (const sub of subs) {
+        if (must.some(i => i !== mega && sub.includes(i))) continue;
+        if (c.grow !== undefined && !sub.includes(c.grow)) continue;
         if (c.setter >= 0 && !sub.includes(c.setter)) continue;
         if (c.wxSetter >= 0 && !sub.includes(c.wxSetter)) continue;
         if (mega >= 0 && !sub.includes(mega)) continue;
@@ -2174,13 +2328,18 @@
           const urgent = c.weather && c.veil === undefined ? foes.map((q, j) => j).filter(j => foeW[j] && foeW[j] !== c.weather) : [];
           return { p, s, beats, obstacles, open, urgent, late: others.length > 0 && c.wxSetter >= 0 && c.wxSetter !== mega && c.veil === undefined }; // Aurora Veil stays when the snow goes
         });
+        const aid = c.grow === undefined ? 0 : Math.min(2.5, sub.reduce((t, i) => t + (i === c.grow ? 0 : aidOf(mine[i], foes.filter((q, j) => cover(i, c.grow, j)).length / Math.max(1, foes.length))), 0));
+        // strong attackers of the four: they take a good part of the HP of at least half of the foes
+        const strong = sub.filter(i => foes.filter((q, j) => base[i === mega ? 1 : 0].out[i][j].f >= STYLE.strong).length * 2 >= foes.length);
         for (const x of parts) {
+          if (c.grow !== undefined && x.p !== c.grow) continue;
           const other = parts.filter(y => y !== x).sort((a, b) => b.s - a.s)[0];
-          const cost = c.speed ? PLAN.speed + PLAN.risk * risk + (c.setter === x.p ? PLAN.selfSet : 0) : 0;
+          const cost = c.speed ? PLAN.speed + PLAN.risk * risk + (c.setter === x.p ? PLAN.selfSet : 0) : c.grow !== undefined ? STYLE.turn + open * (aid >= 1 ? STYLE.covered : STYLE.bare) - STYLE.aid * aid : 0;
+          const style = c.grow !== undefined ? 'setup' : c.speed && strong.filter(i => i !== c.setter).length >= 2 ? 'offence' : 'balance';
           const s = (x.s + PLAN.second * (other ? other.s : 0)) - cost + PLAN.support * sub.reduce((t, i) => t + (i === x.p ? 0 : sup[i]), 0)
             + (perish ? PLAN.perish : 0) - PLAN.stone * stones - (c.veil !== undefined ? PLAN.speed / 2 : 0);
-          const key = x.p + c.speed, old = best.get(key);
-          if (!old || s > old.s) best.set(key, Object.assign({}, x, { s, mega, speed: c.speed, setter: c.setter, weather: c.weather, wxSetter: c.wxSetter, veil: c.veil === undefined ? -1 : c.veil, perish, sub, second: other ? other.p : -1 }));
+          const key = x.p + (c.grow !== undefined ? 'grow' : c.speed), old = best.get(key);
+          if (!old || s > old.s) best.set(key, Object.assign({}, x, { s, style, grow: c.grow === undefined ? -1 : c.grow, mega, speed: c.speed, setter: c.setter, weather: c.weather, wxSetter: c.wxSetter, veil: c.veil === undefined ? -1 : c.veil, perish, sub, second: other ? other.p : -1 }));
         }
       }
     }
@@ -2201,6 +2360,7 @@
     }
     const worth = i => (i === plan.setter ? 1 : 0) + (i === plan.p ? 0.7 : 0) + (i === plan.wxSetter ? (plan.late ? -0.8 : 0.4) : 0) + (i === plan.veil ? 0.4 : 0)
       + (plan.perish && (TRAP_AB.includes(planAbility(battle, mine[i])) || mine[i].moveSlots.some(s => s.id === 'perishsong')) ? 0.5 : 0) + (covers(i) ? 0.3 : 0)
+      + (plan.style === 'setup' ? (i === plan.p ? 0.5 : 0.5 * Math.min(1, aidOf(mine[i]))) : 0)
       + (press[i] ? 0.8 : 0) + (kept(i) ? -0.3 : 0.4 * fighters.filter(o => o.by[0] === i).length / Math.max(1, foes.length));
     const hits = i => i === plan.p || press[i] || fighters.some(o => o.by.includes(i));
     return combos(plan.sub.length, 2).map(([x, y]) => [plan.sub[x], plan.sub[y]])
@@ -2222,22 +2382,20 @@
       const two = mega && mine.filter(p => megaOf(battle, p)).length > 1, same = two ? gamePlans(battle, side, mine.findIndex(p => p.set.species === mega)) : [];
       const plans = same.length ? same : gamePlans(battle, side); if (!plans.length) return null;
       const A = plans.find(p => sp(p.p) === finisher) || plans[0];
-      // Rage Powder does not draw Grass types, Overcoat and Safety Goggles (gamePlans does not know)
-      const covers = (i, j) => mine[i].moveSlots.some(s => s.id === 'followme') || !(foes[j].getTypes().includes('Grass') || foes[j].ability === 'overcoat' || foes[j].item === 'safetygoggles');
       const tell = p => p && {
-        p: sp(p.p), mega: sp(p.mega), speed: p.speed, setter: sp(p.setter), weather: p.weather, wx: sp(p.wxSetter), veil: sp(p.veil), perish: !!p.perish, beats: p.beats.map(fo),
+        p: sp(p.p), style: p.style, grow: p.grow >= 0 ? setupOf(battle, mine[p.grow]).name : '', mega: sp(p.mega), speed: p.speed, setter: sp(p.setter), weather: p.weather, wx: sp(p.wxSetter), veil: sp(p.veil), perish: !!p.perish, beats: p.beats.map(fo),
         obs: p.obstacles.concat(p.open.filter(j => !p.obstacles.some(o => o.foe === j)).map(j => ({ foe: j, by: [], cover: [] })))
-          .map(o => ({ foe: fo(o.foe), by: o.by.slice(0, 2).map(sp), both: !o.by.length && o.both ? o.both.map(sp) : null, cover: (o.cover || []).filter(i => covers(i, o.foe)).slice(0, 1).map(sp), now: p.urgent.includes(o.foe) })),
+          .map(o => ({ foe: fo(o.foe), by: o.by.slice(0, 2).map(sp), both: !o.by.length && o.both ? o.both.map(sp) : null, cover: (o.cover || []).slice(0, 1).map(sp), now: p.urgent.includes(o.foe) })),
       };
       // how the finisher wins: its best move on each foe it beats, the foes it outspeeds only thanks to the plan, what the weather gives
       const { T } = matchupTables(battle, side), m = A.p === A.mega ? 1 : 0, on = T[A.weather || ''][m], off = T[''][m], hits = [];
       for (const j of A.beats) {
-        const h = on.out[A.p][j]; if (!h.id) continue;
+        const h = (A.grow >= 0 ? on.grow[A.p].out : on.out[A.p])[j]; if (!h.id) continue;
         const mv = battle.dex.moves.get(h.id), old = hits.find(x => x[0] === mv.name);
         if (old) old[1].push(fo(j)); else hits.push([mv.name, [fo(j)], mv.self && mv.self.boosts && (mv.self.boosts.spa < 0 ? 'Sp. Atk' : mv.self.boosts.atk < 0 ? 'Atk' : '') || (mv.flags.recharge ? 'recharge' : '')]);
       }
       hits.sort((x, y) => y[1].length - x[1].length);
-      const quick = (t, j, speed) => { const x = t.spe[A.p] * (speed === 'tailwind' ? 2 : 1), y = t.foe[j]; return speed === 'trickroom' ? x < y : x > y; };
+      const quick = (t, j, speed) => { const x = (A.grow >= 0 && t === on ? t.grow[A.p].spe : t.spe[A.p]) * (speed === 'tailwind' ? 2 : 1), y = t.foe[j]; return speed === 'trickroom' ? x < y : x > y; };
       const ability = i => i === A.mega ? planAbility(battle, mine[i]) : mine[i].ability;
       const boost = { sunnyday: 'Fire', raindance: 'Water' }[A.weather];
       const gain = i => {
@@ -2341,7 +2499,8 @@
     const k = softmaxPick(v.map((x, i) => i), i => v[i], LEAD.temp, rnd);
     const g = T.cand[si][k].plan;
     if (g) GAME_PLAN.set(side, Object.assign({}, g, { pKey: whoKey(side.pokemon[g.p]) })); // the order of the team changes after the preview
-    return { lead: T.pairs[si][k], must: T.cand[si][k].sub };
+    // the plan also says who Mega Evolves: the match-ups alone sometimes left the only stone of the four unused (Delphox)
+    return { lead: T.pairs[si][k], must: T.cand[si][k].sub, mega: g ? g.mega : -1 };
   }
 
   // Team preview: "team a, b, c, d" (the first two lead). Two draws with a softmax, like a player: first the 4
@@ -2405,9 +2564,14 @@
     let subs = combos(mine.length, size);
     if (need.length && need.length <= size) subs = subs.filter(sub => need.every(i => sub.includes(i)));
     const wantMega = want && holders.includes(want.mega) ? want.mega : -2;
+    const must = holders.filter(i => mustMega(battle, mine[i]));
+    if (wantMega >= 0) { // the free places are not for a Pokemon that must Mega Evolve when another one does
+      const ok = subs.filter(sub => !must.some(i => i !== wantMega && sub.includes(i) && !need.includes(i)));
+      if (ok.length) subs = ok;
+    }
     for (const sub of subs) {
       let best = null;
-      const ms = [-1].concat(holders.filter(i => sub.includes(i)));
+      const own = must.filter(i => sub.includes(i)), ms = own.length ? own : [-1].concat(holders.filter(i => sub.includes(i)));
       for (const m of wantMega >= 0 && sub.includes(wantMega) ? [wantMega] : ms) {
         const W = sub.map(i => wxOf(i, m)).find(Boolean);
         const wk = W ? ([...foeWx].some(x => x !== W) ? 0.5 : 1) : 0;

@@ -2041,7 +2041,7 @@ var READY=Promise.all([
   function namer(ids){return function(sp){if(!sp)return null;var b=toId(sp);return ids.filter(function(x){return x===b||D.species[x]&&D.species[x][8]===b})[0]||b}}
   function planIds(p,me,his){
     if(!p||!p.a)return null;
-    var one=function(x){return x&&{p:me(x.p),mega:me(x.mega),speed:x.speed,setter:me(x.setter),weather:x.weather,wx:me(x.wx),veil:me(x.veil),perish:x.perish,beats:x.beats.map(his),
+    var one=function(x){return x&&{p:me(x.p),style:x.style||'',grow:x.grow||'',mega:me(x.mega),speed:x.speed,setter:me(x.setter),weather:x.weather,wx:me(x.wx),veil:me(x.veil),perish:x.perish,beats:x.beats.map(his),
       obs:x.obs.map(function(o){return {foe:his(o.foe),by:o.by.map(me),both:o.both&&o.both.map(me),cover:o.cover.map(me),now:o.now}}),
       fin:x.fin&&{hits:x.fin.hits.map(function(h){return [h[0],h[1].map(his),h[2]]}),fast:x.fin.fast.map(his),now:x.fin.now.map(his),soft:x.fin.soft,foes:x.fin.foes.map(function(q){return [his(q[0]),q[1]]}),psy:x.fin.psy.map(me),wx:x.fin.wx.map(function(w){return [me(w[0]),w[1]]})}}};
     var jobs={};Object.keys(p.jobs).forEach(function(k){jobs[me(k)]={moves:p.jobs[k].moves,alone:p.jobs[k].alone.map(his)}});
@@ -2074,8 +2074,11 @@ var READY=Promise.all([
   function pfoe(P,id,s,q){var b=function(x){return isMegaId(x)&&D.species[x]?D.species[x][8]:x};
     return (Object.keys(P.jobs).some(function(k){return b(k)===b(id)})?(s?'il tuo ':'il suo '):'')+nameOf(q&&q.mega&&q.mega[0]&&q.mega[0][0]!==id&&q.lead.concat(q.back).indexOf(id)>-1?baseId(id):id)}
   function andList(l){return l.length<2?l.join(''):l.slice(0,-1).join(', ')+' e '+l[l.length-1]}
+  /* stile di gioco dei 4 portati in questo matchup (VGCAI.gamePlans); i piani salvati prima non lo hanno */
+  var PSTYLE={setup:'Setup',offence:'Hyper offence',balance:'Balance'};
   function planCond(x){
     var c=[],of=function(id){return id===x.p?'':' di '+pnm(x,id)};
+    if(x.grow)c.push(x.grow);
     if(x.speed)c.push(PSPD[x.speed]+of(x.setter));
     if(x.weather&&!(x.veil&&x.veil===x.wx))c.push((PWX[x.weather]||x.weather)+of(x.wx));
     if(x.veil)c.push('Aurora Veil'+of(x.veil));
@@ -2123,9 +2126,9 @@ var READY=Promise.all([
         if(/^tatsugiri/.test(id)&&four.lead.indexOf('dondozo')>-1)a.push('entra in Dondozo (Commander)');
         else if(hel)a.push((a.length?'poi ':'')+hel);
         else if(!a.length)a.push(has('Tailwind')?'può mettere Tailwind':has('Encore')||has('Taunt')?'disturba con '+(has('Encore')?'Encore':'Taunt'):has('Helping Hand')?'aiuta con Helping Hand':'attacca');
-      }else a.push(backTR?'resta al sicuro finché '+N(x.setter)+' non mette Trick Room':x.speed==='trickroom'&&x.setter!==id?'aspetta la Trick Room':f.soft&&any(4)?'parte prudente (Intimidate)':'mette pressione da subito');
+      }else a.push(backTR?'resta al sicuro finché '+N(x.setter)+' non mette Trick Room':x.speed==='trickroom'&&x.setter!==id?'aspetta la Trick Room':x.grow?'si potenzia con '+x.grow+' appena è al sicuro':f.soft&&any(4)?'parte prudente (Intimidate)':'mette pressione da subito');
       return N(id)+' '+andList(a.slice(0,2))});
-    four.back.forEach(function(id){var a=backTR&&id===x.setter&&x.wx!==id&&x.veil!==id?[]:puts(id);if(id===x.p)a.push('resta dietro per il finale');if(id===x.p&&a.length===1)one.push(N(id)+' '+a[0]);else if(a.length)one.push(N(id)+' entra dopo'+(a.length>1?', ':' e ')+andList(a))});
+    four.back.forEach(function(id){var a=backTR&&id===x.setter&&x.wx!==id&&x.veil!==id?[]:puts(id);if(id===x.p)a.push(x.grow?'entra quando il campo è sicuro e si potenzia con '+x.grow:'resta dietro per il finale');if(id===x.p&&a.length===1)one.push(N(id)+' '+a[0]);else if(a.length)one.push(N(id)+' entra dopo'+(a.length>1?', ':' e ')+andList(a))});
     out.push(['Inizio',one.join('; ')+'.']);
     /* 2. ostacoli: i primi due che si possono togliere, poi chi resta senza risposta */
     var bs=function(id){return isMegaId(id)?D.species[id][8]:id},how=function(o){var M=function(id){return (bs(id)===bs(o.foe)?(s?'il suo ':'il tuo '):'')+N(id)};return ' con '+(o.by.length?o.by.map(M).join(' o '):andList(o.both.map(M))+' insieme')},c2=can.slice(0,2),
@@ -2141,6 +2144,7 @@ var READY=Promise.all([
     if(mine)why.push(mine[1][0]==='speed'?W+' gli raddoppia la velocità ('+mine[1][1]+')':W+' potenzia '+mine[1][1]);
     else if(x.weather&&!x.veil&&oth)why.push(W+' serve a '+N(oth[0])+' ('+oth[1][1]+')');
     if(f.fast.length&&(x.speed||mine&&mine[1][0]==='speed')){var fs=br(f.fast);why.push(((x.speed==='trickroom'?'in Trick Room ':x.speed?'con Tailwind ':'così ')+'si muove prima di '+(fs.length>2?fs.length+' avversari più veloci':andList(fs.map(F)))).replace(/ di il (tuo|suo) /,' del $1 '))}
+    if(x.grow)why.push('vale dopo un uso di '+x.grow);
     if(x.veil)why.push('Aurora Veil gli fa reggere più colpi');
     win.forEach(function(w){var h=f.hits.filter(function(y){return y[0]===w[0]})[0];if(h[2])why.push(h[2]==='recharge'?'dopo '+h[0]+' deve ricaricarsi':h[0]+' gli abbassa '+h[2]+' a ogni uso')});
     if(why.length)end+=' '+cap1(why.join('; '))+'.';
@@ -2148,7 +2152,7 @@ var READY=Promise.all([
     out.push(['Chiusura',end]);
     /* 4. solo per lui: chi dei miei 4 regge il suo finisher */
     if(s){var st1=obs.filter(function(o){return his.indexOf(o.foe)>-1}).sort(function(a,b){return (a.by.length||a.both?1:0)-(b.by.length||b.both?1:0)}).slice(0,2),st=st1.map(function(o){return F(o.foe)});
-      out.push(['Come fermarlo',(st.length?'Da solo '+N(x.p)+' non batte '+andList(st)+': '+(st.length>1?'sono le tue risposte, non perderle presto.':om.back.indexOf(st1[0].foe)>-1?'tienilo per il finale.':'è la tua risposta, non perderlo presto.'):N(x.p)+' batte tutti i tuoi 4 uno contro uno: colpiscilo in due.')+(x.speed&&x.setter!==x.p&&f.fast.length>1?' Il suo vantaggio è '+PSPD[x.speed]+': rispondi col tuo controllo della velocità o fallo scadere.':'')])}
+      out.push(['Come fermarlo',(st.length?'Da solo '+N(x.p)+' non batte '+andList(st)+': '+(st.length>1?'sono le tue risposte, non perderle presto.':om.back.indexOf(st1[0].foe)>-1?'tienilo per il finale.':'è la tua risposta, non perderlo presto.'):N(x.p)+' batte tutti i tuoi 4 uno contro uno: colpiscilo in due.')+(x.speed&&x.setter!==x.p&&f.fast.length>1?' Il suo vantaggio è '+PSPD[x.speed]+': rispondi col tuo controllo della velocità o fallo scadere.':'')+(x.grow?' Non lasciargli un turno libero per '+x.grow+'.':'')])}
     var help=planHelp(t,s,out.map(function(q){return q[1]}).join(' '));if(help)out.splice(1,0,['Supporto',help]);
     out.told=c2.concat(no.slice(0,2)).map(function(o){return o.foe});   /* ostacoli già spiegati: gli altri vanno in «Altri ostacoli» */
     return out;
@@ -2158,14 +2162,14 @@ var READY=Promise.all([
     var box=el('section','plan'),F=t.four||[],c=el('div','plan-c'),ok=F[0]&&F[1]&&t.plan&&t.plan[0]&&t.plan[0].a.fin,told=[];box.setAttribute('aria-label','Piano partita');
     [['Come vinci tu',0],['Come vince lui',1]].forEach(function(y){
       var s=y[1],Q=ok&&t.plan[s]&&t.plan[s].a.fin?t.plan[s]:null;if(!Q&&!F[s])return;var d=el('div','s'+s);
-      if(Q){var x=Q.a,h=el('div','plan-h'),ht=el('div');ht.append(el('span','plan-k',y[0]),el('b','',pnm(x,x.p)+(planCond(x)?', '+planCond(x):'')));h.append(sprById(x.p,''),ht);d.appendChild(h)}
+      if(Q){var x=Q.a,h=el('div','plan-h'),ht=el('div');ht.append(el('span','plan-k',y[0]+(PSTYLE[x.style]?' · '+PSTYLE[x.style]:'')),el('b','',pnm(x,x.p)+(planCond(x)?', '+planCond(x):'')));h.append(sprById(x.p,''),ht);d.appendChild(h)}
       if(F[s])d.appendChild(drawFour(F[s],s));
       if(Q){var ol=el('ol'),st=planSteps(t,s);if(!s)told=st.told;st.forEach(function(q){var li=el('li');li.append(el('b','',q[0]),el('span','',q[1]));ol.appendChild(li)});d.appendChild(ol)}
       c.appendChild(d)});
     if(c.children.length)box.appendChild(c);
     if(!ok){box.appendChild(el('p','calc-note',F[0]?'Piano partita non salvato con questo matchup: premi «Risimula» per vederlo.':'Piano partita e Pokémon portati non salvati con questo matchup: premi «Risimula» per vederli.'));return box}
     var P=t.plan[0],ft=el('div','plan-foot'),obs=obsBy(t,P.a,1).filter(function(o){return told.indexOf(o.foe)<0});
-    ft.appendChild(el('p','calc-note',F[0].fix?'Stima dai danni e dalle velocità, per i 4 scelti da te: con i 4 fissati l’IA non parte da questo piano.':'Stima dai danni e dalle velocità: in partita l’IA può cambiare piano.'));
+    ft.appendChild(el('p','calc-note',F[0].fix?'Stima dai danni e dalle velocità, per i 4 scelti da te: in partita l’IA può cambiare piano.':'Stima dai danni e dalle velocità: in partita l’IA può cambiare piano.'));
     if(obs.length){var mo=el('details','info more'),u2=el('ul');mo.appendChild(el('summary','',obs.length>1?'Altri '+obs.length+' ostacoli':'Un altro ostacolo'));obs.forEach(function(o){u2.appendChild(planObs(P,o,F[1]))});mo.appendChild(u2);ft.appendChild(mo)}
     box.appendChild(ft);return box;
   }
@@ -2834,7 +2838,7 @@ var READY=Promise.all([
   }
   /* matchup vecchio: tenuto dopo l'avviso, o salvato con un team diverso da quello salvato ora */
   /* versione dell'IA del simulatore: va aumentata a ogni cambio di ai.js che sposta i risultati, così i matchup salvati prima lo dicono */
-  var AI_V=2,AI_V2_AT=1798076361000; /* 2 = piano partita, online dal 24/12/2026: i matchup salvati prima di AI_V si riconoscono dalla data */
+  var AI_V=5,AI_V2_AT=1798076361000; /* 5 = Floette sempre Mega, 4 = la Mega la decide il piano, 3 = mosse di setup (25/12/2026); 2 = piano partita, online dal 24/12/2026: i matchup salvati prima di AI_V si riconoscono dalla data */
   function textSig(s){for(var h=5381,i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h.toString(36)}
   /* cosa è cambiato da quando è stato giocato: l'IA, o le spread che la pagina dà a quell'avversario (firma del suo testo, `os`) */
   function muStale(rec){
