@@ -279,7 +279,7 @@ header.mt-head p{margin-inline:auto}
 .wrow .bars span .sp{width:24px;height:24px}
 .wrow .bars span.x4{border-color:#d33;color:var(--ink);font-weight:600}
 .wrow b{text-align:right}
-.alert{border-left:3px solid var(--warn);background:var(--warn-bg);padding:10px 12px;border-radius:0 8px 8px 0;font-size:14px}
+.alert{border:1px solid var(--warn);background:var(--warn-bg);padding:10px 14px;border-radius:10px;font-size:14px}
 .alert b{color:var(--warn)}
 .alert ul{margin:6px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
 
@@ -355,8 +355,11 @@ header.mt-head p{margin-inline:auto}
 @media (max-width:560px){.fstep{grid-template-columns:minmax(0,1fr)}.fbranch{margin:6px 0 0 28px}.fbranch::before{display:none}.fcols{grid-template-columns:minmax(0,1fr)}.fcol+.fcol{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:6px}}
 .thr pre{max-height:360px;overflow:auto;background:var(--slot);border-radius:8px;padding:10px;font-size:12.5px;line-height:1.45;white-space:pre-wrap;margin:6px 0 0}
 .thr-sec{margin-top:6px;border-bottom:2px solid var(--line);padding-bottom:4px}.thr-sec h3{font-size:20px;font-weight:700}.thr-sec p{margin:2px 0 0;color:var(--ink2);font-size:13.5px}
-.thr-more{font-size:14px}.thr-more h3{font-size:17px;margin:4px 0 6px}
-.thr-more ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:4px}
+.thr-more{font-size:14px;margin-top:4px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}.thr-more[open]{border-color:var(--ink2)}
+.thr-more>summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;min-height:52px;padding:4px 8px 4px 14px;border-radius:10px}.thr-more>summary::-webkit-details-marker{display:none}
+.thr-more>summary:hover{background:var(--accent-soft)}.thr-more>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.thr-more[open]>summary .sq-chev::before{margin-top:5px;transform:rotate(-135deg)}
+.thr-more>summary b{font-size:15px}.thr-more>summary small{flex:1;color:var(--ink2);font-size:12.5px}.thr-more>.calc-note{margin:0;padding:0 14px 12px}
+.thr-more ol{margin:0;padding:4px 14px 12px 36px;display:flex;flex-direction:column;gap:4px}
 .thr-more b{font-variant-numeric:tabular-nums}
 .thr .go{min-height:36px;padding:0 12px;font-size:13.5px}
 .thr-more .go{border:0;background:none;color:var(--accent);font:inherit;font-weight:600;cursor:pointer;padding:4px 2px;min-height:32px}
@@ -402,8 +405,12 @@ header.mt-head p{margin-inline:auto}
 .mu-save{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
 .mu-save .st-msg{margin:0}
 /* scelta dei matchup da salvare nei risultati del meta: casella accanto alla riga */
-.mu-pick{display:grid;grid-template-columns:36px minmax(0,1fr);align-items:start}
-.mu-chk{display:grid;place-items:center start;min-height:52px;cursor:pointer}.mu-chk input{width:22px;height:22px;margin:0;accent-color:var(--accent);cursor:inherit}.mu-chk:has(:disabled){cursor:default}
+.mu-pick{display:grid;grid-template-columns:36px minmax(0,1fr)}.mu-pick>.mu{min-width:0}
+/* casella inclinata come i pulsanti; al centro della riga chiusa, in alto se la riga è aperta */
+.mu-chk{display:grid;place-items:center start;padding-left:3px;cursor:pointer}.mu-pick:has(>.mu[open]) .mu-chk{align-items:start;padding-top:20px}.mu-chk:has(:disabled){cursor:default}
+.mu-chk input{appearance:none;-webkit-appearance:none;width:20px;height:22px;margin:0;border:1.5px solid var(--ink2);border-radius:2px;background:var(--bg) center/16px no-repeat;transform:skewX(-12deg);cursor:inherit;transition:border-color .12s,background-color .12s}
+.mu-chk:hover input:enabled{border-color:var(--accent);background-color:var(--accent-soft)}.mu-chk input:checked,.mu-chk:hover input:enabled:checked{border-color:var(--accent);background-color:var(--accent);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='square'%3E%3Cpath d='M5.5 12.5l4.5 4.5 8.5-9.5'/%3E%3C/svg%3E")}
+.mu-chk input:checked:disabled{background-color:var(--accent-soft);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2338a8ff' stroke-width='3.5' stroke-linecap='square'%3E%3Cpath d='M5.5 12.5l4.5 4.5 8.5-9.5'/%3E%3C/svg%3E")}.mu-pick:has(input:enabled:checked)>.mu{border-color:var(--accent)}
 .mu-save .mu-into,.mu-foot .mu-into{flex:0 1 230px;min-width:0}.mu-foot .acts{align-items:flex-end}.mu-save{align-items:flex-end}.mu-save .st-msg{align-self:center}
 /* cartelle dei matchup salvati */
 .mu-dir{border:1px solid var(--line);border-radius:10px}.mu-dir[open]{border-color:var(--ink2)}
@@ -448,9 +455,9 @@ header.mt-head p{margin-inline:auto}
 .idea.on{border-color:var(--accent);background:var(--accent-soft)}.idea button{font:inherit;color:var(--ink);background:none;border:0;cursor:pointer;border-radius:6px}.idea button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .idea-go{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:8px 4px 8px 10px;text-align:left;min-height:60px}.idea-go:not(:disabled):hover b{color:var(--accent)}.idea-go:disabled{cursor:default}.idea-go:disabled .idea-p,.idea-go:disabled .idea-t{opacity:.6}
 .idea-p{display:flex;align-items:center;min-width:88px}.idea-p .sp{width:44px;height:44px}.idea-t{min-width:0}.idea-t b{display:block;font-size:15px;line-height:1.25}.idea-t small{display:block;color:var(--ink2);font-size:12.5px}
-.idea-v{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:4px 6px;font-size:12.5px}.idea-v span{padding:2px 8px;border:1px solid var(--line);border-radius:999px;font-variant-numeric:tabular-nums}.idea-v .up{border-color:var(--accent)}.idea-v .dn{border-color:var(--warn);color:var(--warn)}
+.idea-v{grid-column:2/-1;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:6px 8px;font-size:12.5px}.idea-v:empty{display:none}.idea-v i{font-style:normal;color:var(--ink2)}.idea-v>span{display:flex;flex-wrap:wrap;gap:4px 6px;min-width:0}.idea-v>span>span{padding:2px 8px;border:1px solid var(--line);border-radius:999px;font-variant-numeric:tabular-nums}.idea-v .up{border-color:var(--accent)}.idea-v .dn{border-color:var(--warn);color:var(--warn)}
 .idea-s{font-size:12.5px;font-weight:600;color:var(--accent)}.idea .idea-x{font-size:20px;color:var(--ink2)}.idea .idea-x.arm{font-size:12px;font-weight:700;color:var(--warn)}
-@media (max-width:560px){.idea-go{grid-template-columns:auto minmax(0,1fr)}.idea-p{min-width:0;flex-wrap:wrap;max-width:76px}.idea-p .sp{width:38px;height:38px}.idea-s,.idea-v{grid-column:1/-1}}
+@media (max-width:560px){.idea-go{grid-template-columns:auto minmax(0,1fr)}.idea-p{min-width:0;flex-wrap:wrap;max-width:76px}.idea-p .sp{width:38px;height:38px}.idea-s,.idea-v{grid-column:1/-1}.idea-v{grid-template-columns:minmax(0,1fr);gap:4px}.idea-v>span+i{margin-top:4px}}
 .opt-two{display:grid;grid-template-columns:1fr 1fr;min-width:0}.opt-two .art{min-width:0;overflow:hidden}.opt-two .types{display:none}.opt-two .art .sp{width:104px;height:104px;left:50%;right:auto;margin:auto 0;transform:translateX(-50%)}.opt-two .item,.opt-two .mg{transform:scale(.85)}
 .opt-road{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:#8fd0ff}.opt-road .fic{flex:none}
 .opt-sub{font-size:12.5px;color:#9aa6bb;margin-top:-3px}
@@ -503,7 +510,7 @@ header.mt-head p{margin-inline:auto}
 .btn.ic{width:44px;padding:0;display:inline-grid;place-items:center}
 .btn.ic svg,.io summary svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .st-msg{font-size:13.5px;color:var(--ink2)}
-.st-msg.dirty{color:var(--warn);font-weight:600}
+.st-msg.dirty{color:var(--warn);font-weight:600;padding:6px 12px;border:1px solid var(--warn);border-radius:10px;background:var(--warn-bg)}
 .st-msg.err{color:#c62828;font-weight:600}
 .ed{border:1px solid var(--accent);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:14px;background:var(--surface)}
 .ed-top{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
@@ -665,7 +672,8 @@ header.mt-head p{margin-inline:auto}
 .io .bar-act{margin-top:8px}
 @media (max-width:560px){.io{margin-left:0}.io[open] summary{align-self:flex-start}}
 .calc-note{font-size:13.5px;color:var(--ink2)}
-.calc-note.stale{color:var(--warn);font-weight:600}
+/* avvisi gialli: stesso riquadro dei matchup vecchi (.mu.old) */
+.calc-note.stale{color:var(--warn);font-weight:600;padding:10px 14px;border:1px solid var(--warn);border-radius:10px;background:var(--warn-bg)}.calc-note.stale:empty{display:none}
 /* avviso in evidenza nella «Scelta lead»: i 4 scelti sono noti all'altra IA */
 .calc-note.known{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-soft);color:var(--ink);font-size:14px;font-weight:600;line-height:1.4}
 .calc-note.known::before{content:"i";flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--accent);color:var(--accent);font:700 13px/1 var(--f-body)}
@@ -771,7 +779,6 @@ h1,h2,h3{font-style:italic}
 <section class="card" aria-label="Schede del team">
   <p class="mt-tip">Tocca un Pokémon per modificarlo, <b>+</b> per aggiungerne uno. SP: 66 in totale, massimo 32 per statistica.</p>
   <div class="six-grid" id="my-team"></div>
-  <div class="idea-box" id="ideas" hidden></div>
   <div class="bar-act">
     <button type="button" class="btn pri ic" id="save" disabled aria-label="Salva modifiche" title="Salva modifiche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M8 3v5h7V3"/><rect x="8" y="13" width="8" height="6" rx="1"/></svg></button>
     <button type="button" class="btn ic" id="revert" disabled aria-label="Annulla modifiche" title="Annulla modifiche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
@@ -785,6 +792,7 @@ h1,h2,h3{font-style:italic}
     </details>
   </div>
   <div class="ed" id="editor" hidden aria-labelledby="ed-name"></div>
+  <div class="idea-box" id="ideas" hidden></div>
 </section>
 
 <section class="card" aria-labelledby="t-weak">
@@ -2492,8 +2500,11 @@ var READY=Promise.all([
     return box;
   }
   /* elenco compatto dei team non mostrati in scheda; mid = sono i team tra i peggiori e i migliori (simulazione di tutto il meta) */
+  var moreOpen=false; /* resta aperto quando i risultati si ridisegnano */
   function drawMore(items,start,mid){
-    var more=items.slice(15);items=items.slice(0,15);var d=el('div','thr-more');d.appendChild(el('h3','',mid?'Gli altri team, dal più difficile al più facile':'Gli altri team simulati'));var ol=el('ol');ol.start=start;
+    var N=items.length,W=items.map(function(t){return Math.round(t.wr)}),lo=Math.min.apply(null,W),hi=Math.max.apply(null,W),more=items.slice(15);items=items.slice(0,15);
+    var d=el('details','thr-more'),sm=el('summary');sm.append(el('b','',N>1?'Altri '+N+' team':'Un altro team'),el('small','',(lo===hi?lo:lo+'–'+hi)+'% di vittorie'+(mid&&N>1?', dal più difficile':'')),el('span','sq-chev'));d.appendChild(sm);
+    d.open=moreOpen;d.addEventListener('toggle',function(){moreOpen=d.open});var ol=el('ol');ol.start=start;
     items.forEach(function(t){var li=el('li');li.appendChild(el('b','',Math.round(t.wr)+'%'));li.appendChild(document.createTextNode(' di vittorie · '+t.name+' · '+RL[t.rate].toLowerCase()));var gb=goBtn(t,'go','Analizza');if(gb)li.append(document.createTextNode(' · '),gb);var sb=metaSaveBtn(t);if(sb)li.append(document.createTextNode(' · '),sb);ol.appendChild(li)});
     d.appendChild(ol);
     if(more.length)d.appendChild(el('p','calc-note',mid?'E altri '+more.length+' team, tra il '+Math.round(more[0].wr)+'% e il '+Math.round(more[more.length-1].wr)+'% di vittorie.':'E altri '+more.length+' team, con più vittorie.'));
@@ -3403,8 +3414,7 @@ var READY=Promise.all([
       tx.append(el('b','',nm),el('small','',(outs.length?'al posto di '+andList(outs.map(nameOf)):x.p.length>1?'nei due posti liberi':'nel posto libero')+' · '+x.n+' partite'+(old?' · team cambiato da allora':'')));
       var up=x.by.filter(function(z){return z.up});if(!up.length)up=x.by.filter(function(z){return z.wr>z.base});
       var dn=x.by.filter(function(z){return z.wr-z.base<=-8}),pc=function(z){return z.name+' '+Math.round(z.base)+' → '+Math.round(z.wr)+'%'};
-      if(up.length)v.appendChild(document.createTextNode('Utile contro'));up.slice(0,3).forEach(function(z){v.appendChild(el('span','up',pc(z)))});if(up.length>3)v.appendChild(el('span','','altri '+(up.length-3)));
-      if(dn.length){v.appendChild(document.createTextNode('Peggio contro'));dn.slice(0,2).forEach(function(z){v.appendChild(el('span','dn',pc(z)))});if(dn.length>2)v.appendChild(el('span','','altri '+(dn.length-2)))}
+      [['Utile contro',up,'up',3],['Peggio contro',dn,'dn',2]].forEach(function(q){if(!q[1].length)return;var w=el('span');q[1].slice(0,q[3]).forEach(function(z){w.appendChild(el('span',q[2],pc(z)))});if(q[1].length>q[3])w.appendChild(el('span','','altri '+(q[1].length-q[3])));v.append(el('i','',q[0]),w)});
       b.append(pics,tx,st,v);b.onclick=function(){ideaClick(x)};
       var d=el('button','idea-x','×'),arm=0;d.type='button';d.title='Togli dall’elenco';d.setAttribute('aria-label','Togli '+nm+' dall’elenco');
       d.onclick=function(){if(!arm){arm=setTimeout(function(){arm=0;d.textContent='×';d.classList.remove('arm')},4000);d.textContent='Togli?';d.classList.add('arm');return}clearTimeout(arm);ideaDrop(tid,x.k);drawIdeas();drawOpt()};
@@ -3440,7 +3450,7 @@ var READY=Promise.all([
     hw.append(el('h2','','Ottimizzazione'),el('p','','Uno o due cambi di Pokémon contro i team che ti danno problemi.'));
     var inf=el('details','info'),dd=el('div');inf.append(el('summary','','Come funziona'),dd);
     ['Legge i piani partita tuoi e dei team scelti e trova i problemi: chi chiude la partita per loro, cosa il tuo piano non toglie, quale Pokémon chiave ti cade presto. Poi cerca, tra i set dei top team, chi li risolve, chi fa core con i tuoi e chi porta un piano nuovo. Con due posti liberi o sbloccati prova anche le coppie che giocano insieme nei top team.',
-     'I primi cambi che vedi sono stime. Le partite li mettono alla prova: prima tutti con Fast-Sim, poi i tre migliori con Deep-Sim, contro il tuo team di adesso e su partite mai usate prima. Il numero scelto in «Verifica» vale per ogni cambio e si divide tra i team: con più team, meno partite contro ciascuno.',
+     'I primi cambi che vedi sono stime. Le partite li mettono alla prova: prima tutti con Fast-Sim, poi i tre migliori con Deep-Sim, contro il tuo team di adesso e su partite mai usate prima. Il numero scelto in «Partite di verifica» vale per ogni cambio e si divide tra gli avversari: 250 contro 5 team sono 50 partite contro ciascuno. Le stesse partite le gioca anche il tuo team, per il confronto: con 3 cambi il totale è 250 × 4 = 1000.',
      '«Promettente»: il guadagno supera il margine di errore. «Segnale debole»: è favorevole, ma può essere un caso. «Utile in»: in totale non cambia molto, ma contro quei team migliora in modo netto. Il guadagno mostrato può essere più alto di quello vero. «Non portarlo» vuol dire che in quel matchup bastano gli altri: il cambio può valere lo stesso, per gli altri team. Danni e scontri uno contro uno sono stime. Con più partite il margine si riduce, ma la ricerca dura di più.',
      'Sono partite tra due IA, non tra giocatori, e valgono solo per i team scelti. L’IA può usare i Pokémon di supporto peggio di te.'].forEach(function(t){dd.appendChild(el('p','',t))});
     h.append(hw,inf);box.appendChild(h);
@@ -3452,8 +3462,8 @@ var READY=Promise.all([
         box.appendChild(lk);
       }
       if(any||OPT.run){
-      var act=el('div','opt-act'),lb=el('label','sim-depth'),se=document.createElement('select');lb.append(el('span','','Verifica'),se);
-      [250,400,800].forEach(function(v){var o=el('option','',v+' partite'+(L.length>1?' ('+Math.ceil(v/L.length)+' per team)':''));o.value=v;if(v===OPT.n)o.selected=true;se.appendChild(o)});se.disabled=!!OPT.run;se.onchange=function(){OPT.n=+se.value;optKeep()};
+      var act=el('div','opt-act'),lb=el('label','sim-depth'),se=document.createElement('select');lb.append(el('span','','Partite di verifica'),se);
+      [250,400,800].forEach(function(v){var o=el('option','',v+' per cambio'+(L.length>1?' ('+Math.ceil(v/L.length)+' a matchup)':''));o.value=v;if(v===OPT.n)o.selected=true;se.appendChild(o)});se.disabled=!!OPT.run;se.onchange=function(){OPT.n=+se.value;optKeep()};
       var go=el('button','btn pri','Ottimizza');go.type='button';go.disabled=!!busy||!L.length||n<4;go.onclick=optStart;act.append(lb,go);
       if(OPT.run){var st=el('button','btn','Ferma');st.type='button';st.onclick=function(){optEnd('Ricerca fermata.')};act.appendChild(st)}
       box.appendChild(act);mselect(se);

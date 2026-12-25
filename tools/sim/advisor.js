@@ -471,7 +471,7 @@
     if (fill && !base0) { res.tips = []; res.tried = []; return res; }
     // 5) check with Deep-Sim on seeds never used: only these numbers are shown
     const now = base0 ? swapAll(team, [[null, base0.text]].concat(base1 ? [[null, base1.text]] : [])) : team.join('\n\n');
-    phase(5, 'Verifico ' + (left.length > 1 ? left.length + ' cambi' : 'il cambio') + (fill ? ' e il confronto, ' : ' e il team di adesso, ') + games + ' partite ciascuno', perOpp(games, K) * K * (left.length + 1));
+    phase(5, 'Provo ' + (left.length > 1 ? left.length + ' cambi' : 'il cambio') + (fill ? ' e il confronto' : ' e il tuo team') + ': ' + perOpp(games, K) + ' partite ciascuno' + (K > 1 ? ' contro ognuno dei ' + K + ' avversari' : ''), perOpp(games, K) * K * (left.length + 1));
     const V = await playAll([now].concat(left.map(c => c.text)), games, CFG.seeds.verify, 'smart', true);
     res.base = { wr: rate(V.out[0]), n: [].concat(...V.out[0]).filter(q => q !== null).length, by: V.out[0].map(o => 100 * mean(okOf(o))) };
     res.fall = sumFall(V.raw[0]).top;

@@ -729,7 +729,7 @@ che non cambia `ai.js` né `runner.js`: le letture (`handle`) girano nel worker 
 | 5 | team attuale e 3 finalisti di specie diverse, seed mai usati prima | 4 × 250 (400, 800) Deep-Sim |
 
 **Le partite si dividono tra gli avversari**: 250 per versione sono 125 contro ciascuno con 2 team, 84 con 3, 50 con 5. Il totale quindi non cambia (a parte l'arrotondamento) e la durata nemmeno: con più
-team si allarga il margine di ogni matchup. La pagina lo scrive nel menu «Verifica».
+team si allarga il margine di ogni matchup. La pagina lo scrive nel menu «Partite di verifica».
 
 - **Problemi**: `closer` (il loro Pokémon del piano che nessuno dei miei, o uno solo, batte da solo), `open` (un avversario che il mio piano non toglie), `cond`
   (Tailwind, Trick Room o meteo che non so fermare), `fall` (dalle partite). `weak` (piano più debole) si legge ma non conta.
