@@ -2228,7 +2228,9 @@
   // the estimates (README, "La seconda Megapietra"). A Mega that the player's replays ask for stands.
   const MUST_MEGA = new Set(['floette']);
   const mustMega = (battle, p) => MUST_MEGA.has(toId(p.species.baseSpecies)) && !!megaOf(battle, p);
-  function gamePlans(battle, side, only) { // only: just the plans where this Pokemon Mega Evolves (for the page)
+  // only: just the plans where this Pokemon Mega Evolves; like: just those with these conditions, { speed, setter, grow, weather,
+  // wxSetter, veil } (-1 or '' = none)
+  function gamePlans(battle, side, only, like) {
     const mine = side.pokemon, foes = side.foe.pokemon, n = mine.length, size = Math.min(4, n);
     const { T, setters, foeW } = matchupTables(battle, side);
     const megas = [-1].concat([...mine.keys()].filter(i => megaOf(battle, mine[i])));
@@ -2246,6 +2248,9 @@
         if (W === 'snowscape' || W === 'snow') for (const v of mine.keys()) if (has(v, 'auroraveil')) conds.push(Object.assign({ veil: v }, c));
       }
     }
+    const none = x => x === undefined ? -1 : x;
+    const asked = like ? conds.filter(c => c.speed === like.speed && c.setter === like.setter && c.weather === like.weather && c.wxSetter === like.wxSetter
+      && none(c.grow) === like.grow && none(c.veil) === like.veil) : conds;
     // A second Mega Stone is a Pokemon without an item that stays in its base form: worth the place only if that form does a job by
     // itself, by its ability on entry (Intimidate, weather) or by how it stands against these foes. Below STONE.bad the place is
     // wasted (README, "La seconda Megapietra"). Lightning Rod is no excuse: what it draws is already in the covers of the plan.
@@ -2259,7 +2264,7 @@
     // with only four left, another Mega already chosen (a replay of the player, the page's question) stands
     const chosen = n > size ? undefined : only !== undefined ? mine[only] : MEGA_PLAN.get(side);
     const must = [...mine.keys()].filter(i => mustMega(battle, mine[i]) && (!chosen || chosen === mine[i]));
-    for (const c of conds) for (const mega of c.mega !== null ? [c.mega] : megas) {
+    for (const c of asked) for (const mega of c.mega !== null ? [c.mega] : megas) {
       if (only !== undefined && mega !== only) continue;
       // The weather is not mine alone: a foe that sets another one fights in it, and the others may too. My setter keeps the
       // last word only if it sets the weather by ability and again when it Mega Evolves (Tyranitar).
@@ -2503,6 +2508,19 @@
     return { lead: T.pairs[si][k], must: T.cand[si][k].sub, mega: g ? g.mega : -1 };
   }
 
+  // The plan asked for (want.plan), read again against these foes with the four just chosen, becomes the plan of the side. When
+  // the four cannot play it nothing is set: the plan is then read from the four (planOf), as with a won replay.
+  function takePlan(battle, side, sub, mega, plan) {
+    const all = side.pokemon, at = i => i < 0 ? -1 : sub.indexOf(i), like = { speed: plan.speed, weather: plan.weather };
+    if (at(plan.p) < 0) return;
+    for (const k of ['setter', 'grow', 'wxSetter', 'veil']) { like[k] = at(plan[k]); if (plan[k] >= 0 && like[k] < 0) return; }
+    side.pokemon = sub.map(i => all[i]);
+    try {
+      const g = gamePlans(battle, side, at(mega), like).find(x => x.p === at(plan.p));
+      if (g) GAME_PLAN.set(side, Object.assign({}, g, { pKey: whoKey(side.pokemon[g.p]) }));
+    } finally { side.pokemon = all; }
+  }
+
   // Team preview: "team a, b, c, d" (the first two lead). Two draws with a softmax, like a player: first the 4
   // (match-ups of each Pokemon against the 6 foes, the foes' Mega Stone holders as their Mega; support moves; the
   // team's plan: weather with its users, Trick Room, Tailwind, Aurora Veil in snow, perish trap; with two Mega Stones
@@ -2510,7 +2528,8 @@
   // Without want the lead pair comes from the lead trials (trialLead) and the match-ups choose the other two.
   // want (optional, a starting plan from the player's won replays): { lead: [i, j], must: [k...], mega: i } with 0-based
   // indexes of my team. The 4 must hold lead and must (the AI fills the free places), the lead pair is lead, the Mega is
-  // mega when it holds a Mega Stone. A want that no choice of 4 can meet is ignored.
+  // mega when it holds a Mega Stone. A want that no choice of 4 can meet is ignored. want.plan (optional, from a saved match-up
+  // marked by the player): the game plan to play with those 4, { p, speed, setter, grow, weather, wxSetter, veil } as in gamePlans.
   // foeFour (optional): the four the foe brings, 0-based indexes of its team, the first two lead (fixed by the user): my four
   // and my lead are chosen against those, and the battle is then played knowing them.
   function chooseTeam(battle, side, rnd, want, foeFour) {
@@ -2603,6 +2622,7 @@
     const wl = want && want.lead && want.lead.length === 2 && want.lead[0] !== want.lead[1] && want.lead.every(i => sub.includes(i)) ? want.lead : null;
     const lead = wl ? wl.slice() : softmaxPick(pairs, o => o.s, 0.15, rnd).lead;
     LEAD_PLAN.set(side, planBonus(info, sub, lead) - pick.plan);
+    if (want && want.plan) takePlan(battle, side, sub, pick.m, want.plan);
     return 'team ' + lead.concat(sub.filter(i => !lead.includes(i))).map(i => i + 1).join(', ');
   }
 

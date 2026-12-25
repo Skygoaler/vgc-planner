@@ -4,9 +4,10 @@
  * in : { type:'job', key, mine:<Showdown text>, opp:<Showdown text>, n, seed, names:[mine, opp], ai:'smart'|'fast', pick:[i,j,k,l] }
  *      pick (optional): the 4 of my team to bring, 0-based in the order of mine; the first two lead. Missing = the AI chooses
  *      oppPick (optional): the same for the opponent, 0-based in the order of opp. Missing = the AI chooses (also with prefer)
- *      prefer (optional, ignored with pick): starting plans from my won replays against this team, [{lead:[i,j], must:[k..], mega:i|null, w:wins}];
+ *      prefer (optional, ignored with pick): starting plans against this team, [{lead:[i,j], must:[k..], mega:i|null, w:wins}] from my won replays,
+ *      with src:'mu' and plan (want.plan of VGCAI.chooseTeam, or null) from the saved match-ups marked by the player; at most 3 of each;
  *      share (default 0.7): part of the games that follow them (game i when i % 10 < share*10), in turn by w; the rest is the AI's choice
- *      result r.rp (with prefer): { plans:[{lead:[sp,sp], must:[sp..], mega:sp|null, w, g, won}], g, won (games with a plan), aiG, aiWon (the others) }
+ *      result r.rp (with prefer): { plans:[{lead:[sp,sp], must:[sp..], mega:sp|null, w, src, g, won}], g, won (games with a plan), aiG, aiWon (the others) }
  *      ai 'smart' = the search AI of ai.js (looks ahead, about 8 times slower), 'fast' or missing = the quick heuristic AI
  * out: { type:'progress', key, done, n }   every 10 games
  *      { type:'result', key, r:{ n (games finished), asked, crashed (engine exceptions, left out), wins, ties, winRate, avgTurns, myLeads:{lead:{g,w}}, oppLeads:{lead:n},
@@ -36,20 +37,23 @@ function play(job) {
   const team = p => p ? 'team ' + p.map(k => k + 1).join(', ') : null;
   const oppFixed = team(oppPick);
   const fixed0 = pick || oppPick ? [team(pick), oppFixed] : null;
-  /* starting plans from my won replays (only without a pick): game i follows one when i % 10 < share*10 (70%: same seed,
-     same games), the plans in turn by their number of won replays; the other games are the AI's own choice */
+  /* starting plans from my won replays and marked match-ups (only without a pick): game i follows one when i % 10 < share*10 (70%: same seed,
+     same games), the two sources take turns, the plans of each in turn by their number of won replays; the other games are the AI's own choice */
   const ok = p => p && Array.isArray(p.lead) && p.lead.length === 2 && p.lead.concat(p.must || []).every(k => (k | 0) === k && k >= 0 && k < setsA.length);
-  const prefer = !pick && Array.isArray(job.prefer) ? job.prefer.filter(ok).slice(0, 3) : [];
+  const srcOf = p => p.src === 'mu' ? 'mu' : 'rp', given = !pick && Array.isArray(job.prefer) ? job.prefer.filter(ok) : [];
+  const prefer = ['rp', 'mu'].flatMap(s => given.filter(p => srcOf(p) === s).slice(0, 3));
   const share = Math.round(10 * Math.max(0, Math.min(1, job.share == null ? 0.7 : +job.share)));
-  const cycle = [];
-  prefer.forEach((p, k) => { for (let w = Math.max(1, Math.min(5, p.w | 0)); w > 0; w--) cycle.push(k); });
-  const PW = prefer.map(p => ({ lead: p.lead.map(k => setsA[k].species), must: (p.must || []).map(k => setsA[k].species), mega: p.mega != null && setsA[p.mega] ? setsA[p.mega].species : null, w: p.w | 0, g: 0, won: 0 }));
+  const cycles = { rp: [], mu: [] };
+  prefer.forEach((p, k) => { for (let w = Math.max(1, Math.min(5, p.w | 0)); w > 0; w--) cycles[srcOf(p)].push(k); });
+  const turns = Object.values(cycles).filter(c => c.length);
+  const PW = prefer.map(p => ({ lead: p.lead.map(k => setsA[k].species), must: (p.must || []).map(k => setsA[k].species), mega: p.mega != null && setsA[p.mega] ? setsA[p.mega].species : null, w: p.w | 0, src: srcOf(p), g: 0, won: 0 }));
   const planOf = i => {
-    if (!cycle.length || i % 10 >= share) return -1;
+    if (!turns.length || i % 10 >= share) return -1;
     const slot = Math.floor(i / 10) * share + (i % 10);
-    return cycle[slot % cycle.length];
+    const c = turns[slot % turns.length];
+    return c[Math.floor(slot / turns.length) % c.length];
   };
-  const fixedFor = i => { const k = planOf(i); return k < 0 ? fixed0 : [{ lead: prefer[k].lead, must: prefer[k].must || [], mega: prefer[k].mega }, oppFixed]; };
+  const fixedFor = i => { const k = planOf(i); return k < 0 ? fixed0 : [{ lead: prefer[k].lead, must: prefer[k].must || [], mega: prefer[k].mega, plan: prefer[k].plan || undefined }, oppFixed]; };
   const picks4 = [{}, {}];
   const r = { n: 0, asked: n, crashed: 0, wins: [0, 0], ties: 0, turns: 0, myLeads: {}, oppLeads: {}, oppBrought: {}, myBrought: {}, myPicks: [], oppPicks: [], pick, oppPick, fallbacks: 0, errors: [], flows: null,
     rp: prefer.length ? { plans: PW, g: 0, won: 0, aiG: 0, aiWon: 0 } : null };

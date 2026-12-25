@@ -319,6 +319,25 @@ Kingambit in back; nessuna strategia contro i team dei replay persi o con solo 3
 Non è una modifica del gioco dell'IA (nessuna misura di forza da fare): cambia solo chi porta in alcune partite.
 Le mosse del primo turno dei replay non si usano: il riassunto salvato non ha il log.
 
+### Strategia di partenza dai matchup salvati (dal 25/12/2026)
+Un matchup salvato con «Fai imparare l'IA» (`learn`) dà una strategia come i replay vinti, con in più il **piano partita**.
+
+- **Quali** (`muPrefer` in `index.html`): almeno 4 specie in comune da entrambi i lati, Mega = forma base; al massimo 3, il più
+  somigliante prima, poi l'ultimo segnato; le strategie uguali contano una volta.
+- **Cosa**: `item.four[0]` (i 4 della scheda, fissati o più portati, con la Mega più usata) e `item.plan[0].a`. Manca un lead:
+  non si usa. Manca un back: lo riempie l'IA. Manca un Pokémon del piano, o il matchup è vecchio e non ha il piano: solo i 4.
+- **Turni** (`worker.js`): replay e matchup (`src: 'mu'`) si alternano nel 70% delle partite; con una sola fonte il giro è quello di prima.
+- **Piano** (`want.plan`, `takePlan` in `ai.js`): si cerca tra i piani di quei 4 contro l'avversario di adesso quello con lo stesso Pokémon
+  che chiude, velocità, setup, meteo e Aurora Veil. Se c'è diventa il piano del lato (il Pokémon che chiude viene protetto, come quando
+  il piano lo sceglie l'IA); se non c'è si legge dai 4 (`planOf`), come per i replay. Le mosse restano libere.
+- **Risultato**: `r.rp.plans[].src`; nei «Dettagli» una riga per fonte, contro le partite in cui sceglie l'IA.
+
+Verifiche: `node --test tools/sim/bench/learn.test.cjs` (piano, turni, scelta dei matchup). Senza matchup segnati i risultati sono identici
+alla versione prima (stesso hash dell'intero risultato in 7 casi: Fast-Sim e Deep-Sim, con replay, con i 4 fissati), quindi `AI_V` non cambia.
+Misura (Deep-Sim, 40 coppie di top team, 560 partite con gli stessi seed): con i 4 del piano migliore 260 vittorie, con gli stessi 4 e il
+piano richiesto 258 (15 partite meglio, 17 peggio: -0,4 punti, margine +-2), piano preso 560 volte su 560, 0 scelte rifiutate. Il piano
+richiesto era quello migliore secondo l'IA: un piano salvato peggiore può costare vittorie, e lo dice la riga nei «Dettagli».
+
 ### Effetti secondari casuali e seed delle partite (dal 22/12/2026)
 **Motore**: applica gli effetti secondari con la probabilità giusta. Prova: 51 mosse dei top team con effetto secondario,
 1500 turni l'una (scottatura, veleno, paralisi, gelo, sonno di Dire Claw, tentennamento, confusione, cali e aumenti): le
@@ -776,7 +795,7 @@ le mosse, e vede un effetto solo se una di queste parti lo conta:
 |---|---|---|---|
 | **Abilità** | immunità (Flash Fire, Water Absorb, Levitate dal motore, Soundproof, Bulletproof, Wind Rider), Mold Breaker anche sulle abilità difensive; abilità che cambiano tipo o potenza (Pixilate, Aerilate, Refrigerate, Dragonize, Liquid Voice, Normalize); Focus Sash e Sturdy; redirect di Lightning Rod / Storm Drain; Intimidate all'ingresso; meteo e velocità da abilità; Prankster, Gale Wings, Triage; Psychic Terrain contro la priorità; abilità della Mega nel piano; una Mega avversaria che megaevolve nel turno conta già come Mega negli attacchi, negli stati e nella minaccia (`MEGA_P`) | `ABILITY_IMMUNE`, `estimateRaw` (eventi del motore), `redirector`, `switchInValue`, `priorityOf`, `blockedByTerrain`, `wxBenefit` | Intimidate vale solo nei cambi, non al preview oltre `supportValue`; Unaware, Good as Gold, Armor Tail / Dazzling / Queenly Majesty contro la priorità solo dal motore (non nei punteggi) |
 | **Mega** | Mega o forma base ogni turno; al preview la migliore tra «megaevolve X» e «nessuna»; redirect perso con la Mega | `megaOf`, `megaGain`, `megaSlot`, `withMegas`, `withNoMega`, `shieldValue`, `shieldPreview` | velocità della Mega dal turno dopo (motore corretto, stime del primo turno sulla forma base) |
-| **Strategia del team** | piani da set: meteo con chi lo porta e chi ne approfitta, Trick Room, Tailwind, Aurora Veil in neve, perish trap; lead che avvia il piano; mossa del piano sempre tra i candidati; lead, back e Mega dai replay vinti del giocatore contro un team simile (70% delle partite, `want`) | `previewInfo`, `planBonus`, `chooseTeam`, `planTerm`, `PLAN_MOVES` | nessun piano per campi (Psychic/Grassy Surge solo +0,25 al preview), schermi (il setup c'è dal 25/12/2026); al team preview la scelta dei 4 usa ancora anche il bonus fisso di `wxBenefit` (`planBonus`), oltre ai matchup ricalcolati nel meteo |
+| **Strategia del team** | piani da set: meteo con chi lo porta e chi ne approfitta, Trick Room, Tailwind, Aurora Veil in neve, perish trap; lead che avvia il piano; mossa del piano sempre tra i candidati; lead, back e Mega dai replay vinti e dai matchup segnati del giocatore contro un team simile (70% delle partite, `want`; dai matchup anche il piano) | `previewInfo`, `planBonus`, `chooseTeam`, `planTerm`, `PLAN_MOVES` | nessun piano per campi (Psychic/Grassy Surge solo +0,25 al preview), schermi (il setup c'è dal 25/12/2026); al team preview la scelta dei 4 usa ancora anche il bonus fisso di `wxBenefit` (`planBonus`), oltre ai matchup ricalcolati nel meteo |
 | **Mosse di stato** | Protect (minaccia, non due di fila), Fake Out, Follow Me / Rage Powder, Helping Hand, Encore, Substitute, Parting Shot, boost su di sé, meteo, cura; stati con le immunità del bersaglio (sonno 30, scottatura sui fisici, paralisi per la velocità, veleno 16); Wide / Quick Guard, schermi, Haze, Trick, Coaching, Taunt, Yawn con un valore proprio | `scoreStatus`, `statusBlocked`, `statusValue`, `guardValue`, `screenValue`, `hazeValue`, `trickValue`, `coachingValue`, `tauntValue`, Fake Out in `actionsFor` | punteggio generico ancora per Disable, Imprison, Fake Tears, Charm, Soak, Skill Swap, Psych Up, Leech Seed, Destiny Bond (1-4 set ciascuna); Encore non vede le mosse di stato non ancora usate; Trick con strumenti Choice scelta di rado (attaccanti forti) |
 | **Effetti secondari** | stati, tentennamento, confusione, cali e aumenti al loro valore atteso | `secondaryValue`, `dropValue`, `secChance` | Throat Chop, Psychic Noise, effetti al contatto (Static, Flame Body, Poison Touch) e Stench solo dal motore; un solo esito per turno nella ricerca |
 | **Controllo del danno** | Protect contro i colpi forti e per prendere tempo (avversario KO a fine turno, Tailwind / Trick Room / meteo avversari; inutile se vado KO a fine turno); Wide Guard contro gli spread e Quick Guard contro la priorità degli avversari in campo; schermi per la categoria che gli avversari usano; redirect, Intimidate nei cambi, cambi difensivi; schermi e scottatura nella corsa ai danni (via `getDamage`) | `scoreStatus`, `stallValue`, `guardValue`, `screenValue`, `switchInValue`, `quickSwitches`, `evaluate` | gli schermi valgono solo per i Pokémon in campo, non per i turni seguenti né per chi è in panchina |
