@@ -175,7 +175,7 @@ function showGames(games, picks, plan, plansFor, show, more) {
 function showAdv(j) { try { return showAdvOf(j); } catch (err) { return null; } } // no flowchart is worth losing the whole search
 function showAdvOf(j) {
   const sets = [VGCSim.toSets(j.mine), VGCSim.toSets(j.opp)], picks = j.tops.map(T => Object.keys(T).map(k => T[k]).sort((a, b) => b.g - a.g || b.w - a.w));
-  const k = picks[0].findIndex(p => p.idx.includes(j.neu)); if (k > 0) picks[0].unshift(picks[0].splice(k, 1)[0]);
+  const k = picks[0].findIndex((p => N => N.length > 1 && picks[0].some(q => N.every(i => q.idx.includes(i))) ? q => N.every(i => q.idx.includes(i)) : q => N.some(i => q.idx.includes(i)))()([].concat(j.neu))); if (k > 0) picks[0].unshift(picks[0].splice(k, 1)[0]);
   const fixed = [null, j.oppPick || null], games = j.games.sort((a, b) => a.i - b.i).map(g => gameOf(g, g.i, 0));
   const want = picks.map((l, s) => { if (s && j.oppPick) return 'team ' + j.oppPick.map(q => q + 1).join(', '); const p = l[0], mg = evolved(p); return { lead: p.idx.slice(0, 2), must: p.idx.slice(2), mega: mg ? p.idx.find(q => sets[s][q].species === mg) : null }; });
   const f = showGames(games, picks, plansOf(sets[0], sets[1], [picks[0][0], picks[1][0]], fixed), tops => plansOf(sets[0], sets[1], tops, fixed), i => games.find(g => g.i === i),

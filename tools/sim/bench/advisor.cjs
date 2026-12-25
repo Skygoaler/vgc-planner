@@ -5,7 +5,7 @@
  *   node tools/sim/bench/advisor.cjs --bad 10 [--from 1] [--games 250]: top teams 1..10, each against the next 5, with one Pokemon (never the Mega)
  *        replaced by a legal but clearly unfit one: how often the search takes out that very one, and with which verdict
  *   node tools/sim/bench/advisor.cjs --null 600 [--team 1 --opps ..]: a team against itself. Plays that many Fast-Sim games per opponent, then draws
- *        4000 searches out of them (base + two finalists that are the same team, all with different games): how often "ok" / "maybe" come out by luck */
+ *        4000 searches out of them (base + three finalists that are the same team, all with different games): how often "ok" / "maybe" / "part" come out by luck */
 'use strict';
 const fs = require('fs'), { isMainThread, parentPort, Worker } = require('worker_threads');
 const L = require('./lib.cjs');
@@ -40,7 +40,7 @@ if (!isMainThread) {
   const teamsOf = exports.teamsOf = () => { const seen = new Set(); return L.data().meta.teams.filter(t => { const k = t.sets.map(o => o.id).sort().join('|'); if (seen.has(k) || t.sets.some(o => !L.data().champ.species[o.id])) return false; seen.add(k); return true; }); };
   exports.input = (team, opps, o) => {
     const by = new Map(), all = teamsOf();
-    all.forEach(t => t.sets.forEach(s => { const m = mon(s), k = [m.id, m.item, m.mv.slice().sort()].join('|'), x = by.get(k); if (x) { x.n++; if (s.sp && !x.own) { x.text = m.text; x.own = 1; } } else by.set(k, Object.assign(m, { n: 1, own: s.sp ? 1 : 0 })); }));
+    all.forEach((t, a) => t.sets.forEach(s => { const m = mon(s), k = [m.id, m.item, m.mv.slice().sort()].join('|'), x = by.get(k); if (x) { x.n++; x.at.push(a); if (s.sp && !x.own) { x.text = m.text; x.own = 1; } } else by.set(k, Object.assign(m, { n: 1, at: [a], own: s.sp ? 1 : 0 })); }));
     return Object.assign({ team, locked: [], opps: opps.map(t => ({ name: t.who, text: t.sets.map(L.setText).join('\n\n'), pick: null })), pool: [...by.values()], metaTeams: all.map(t => t.sets.map(s => L.data().champ.species[s.id][8] || s.id)), games: 250 }, o);
   };
   const nm = id => L.data().champ.species[id] ? L.data().champ.species[id][0] : id, rank = id => { const s = L.data().champ.species[id], b = s && s[8] || id, u = L.data().meta.usage.findIndex(x => (L.data().champ.species[x.id] || [])[8] === b || x.id === b); return u < 0 ? '50+' : u + 1; };
@@ -49,8 +49,8 @@ if (!isMainThread) {
     console.log('TEAM ' + x.team.map(m => nm(m.id)).join(', '));
     r.reads.forEach((q, k) => { console.log(' contro ' + x.opps[k].name + ' [' + q.foes.join(', ') + '] vinte ' + Math.round(r.diag.by[k]) + '% | mio: ' + q.me.p + ' ' + q.me.speed + ' ' + q.me.weather + ' ' + q.me.s + ' | suo: ' + q.he.p + ' ' + q.he.speed + ' ' + q.he.weather + ' ' + q.he.s); q.probs.forEach(p => console.log('    - ' + say(p))); });
     if (r.diag.fall) console.log(' cade presto: ' + JSON.stringify(r.diag.fall));
-    r.cands.forEach(c => console.log(' ' + (c.out ? nm(c.out) : '(posto vuoto)') + ' -> ' + nm(c.set.id) + ' @ ' + c.set.item + ' [' + c.set.mv.join(',') + '] ' + c.way + ' punti ' + c.score + ' uso #' + rank(c.set.id) + '\n      toglie: ' + (c.fixes.map(p => x.opps[p.o].name + ': ' + say(p)).join('; ') || '-') + '\n      crea: ' + (c.adds.map(p => x.opps[p.o].name + ': ' + say(p)).join('; ') || '-')));
-    (r.tried || []).forEach(t => console.log(' VERIFICA ' + (t.out ? nm(t.out) : '') + ' -> ' + nm(t.set.id) + ': ' + t.base.toFixed(1) + ' -> ' + t.wr.toFixed(1) + ' (' + t.diff.toFixed(1) + ', ' + t.lo.toFixed(1) + '..' + t.hi.toFixed(1) + ') ' + t.kind));
+    r.cands.forEach(c => console.log(' ' + (c.out ? nm(c.out) : '(posto vuoto)') + ' -> ' + nm(c.set.id) + (c.more ? ' e ' + nm(c.more.out) + ' -> ' + nm(c.more.set.id) : '') + (c.road ? ' [piano nuovo: ' + c.road + ']' : '') + ' @ ' + c.set.item + ' [' + c.set.mv.join(',') + '] ' + c.way + ' punti ' + c.score + ' uso #' + rank(c.set.id) + '\n      toglie: ' + (c.fixes.map(p => x.opps[p.o].name + ': ' + say(p)).join('; ') || '-') + '\n      crea: ' + (c.adds.map(p => x.opps[p.o].name + ': ' + say(p)).join('; ') || '-')));
+    (r.tried || []).forEach(t => console.log(' VERIFICA ' + (t.out ? nm(t.out) : '') + ' -> ' + nm(t.set.id) + (t.more ? ' e ' + nm(t.more.out) + ' -> ' + nm(t.more.set.id) : '') + ': ' + t.base.toFixed(1) + ' -> ' + t.wr.toFixed(1) + ' (' + t.diff.toFixed(1) + ', ' + t.lo.toFixed(1) + '..' + t.hi.toFixed(1) + ') ' + t.kind));
   };
   // unfit Pokemon: legal, low stats, no team in the tournaments; their best three damaging moves and Protect
   const UNFIT = ['watchog', 'dedenne', 'ariados', 'persian', 'chimecho'];
@@ -84,14 +84,14 @@ if (!isMainThread) {
         const got = opps.map(() => []); (await th.run(jobs)).forEach((r, i) => got[jobs[i].k].push(...r.out));
         let q = 1; const rnd = () => { q = (Math.imul(q, 48271) >>> 0) % 2147483647; return q / 2147483647; }, R = 4000;
         for (const games of VGCAdvisor.CFG.verify) {
-          const n = VGCAdvisor.perOpp(games, opps.length); if (3 * n > N) { console.log(games + ': servono ' + 3 * n + ' partite per avversario'); continue; }
-          let ok = 0, maybe = 0, half = 0;
+          const n = VGCAdvisor.perOpp(games, opps.length); if (4 * n > N) { console.log(games + ': servono ' + 4 * n + ' partite per avversario'); continue; }
+          let ok = 0, maybe = 0, some = 0, half = 0;
           for (let i = 0; i < R; i++) {
-            const S = got.map(o => { const a = o.slice(); for (let j = 0; j < 3 * n; j++) { const k = j + Math.floor(rnd() * (a.length - j)); [a[j], a[k]] = [a[k], a[j]]; } return a; }), part = v => S.map(a => a.slice(v * n, v * n + n));
-            const v = [1, 2].map(c => VGCAdvisor.verdict(part(0), part(c), VGCAdvisor.CFG.z)); half += v[0].hi - v[0].diff;
-            if (v.some(x => x.kind === 'ok')) ok++; else if (v.some(x => x.kind === 'maybe')) maybe++;
+            const S = got.map(o => { const a = o.slice(); for (let j = 0; j < 4 * n; j++) { const k = j + Math.floor(rnd() * (a.length - j)); [a[j], a[k]] = [a[k], a[j]]; } return a; }), part = v => S.map(a => a.slice(v * n, v * n + n));
+            const v = [1, 2, 3].map(c => VGCAdvisor.verdict(part(0), part(c), VGCAdvisor.CFG.z)); half += v[0].hi - v[0].diff;
+            if (v.some(x => x.kind === 'ok')) ok++; else if (v.some(x => x.kind === 'maybe')) maybe++; else if (v.some(x => x.kind === 'part')) some++;
           }
-          console.log(games + ' partite: ricerche con un falso «confermato» ' + (100 * ok / R).toFixed(1) + '%, con un falso «promettente» ' + (100 * maybe / R).toFixed(1) + '%, margine ±' + (half / R).toFixed(1));
+          console.log(games + ' partite: ricerche con un falso «confermato» ' + (100 * ok / R).toFixed(1) + '%, con un falso «promettente» ' + (100 * maybe / R).toFixed(1) + '%, con un falso «utile in» ' + (100 * some / R).toFixed(1) + '%, margine ±' + (half / R).toFixed(1));
         }
         console.log(sec() + ' vinte ' + VGCAdvisor.rate(got).toFixed(1) + '% su ' + [].concat(...got).length); return;
       }

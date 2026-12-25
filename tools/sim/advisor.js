@@ -3,7 +3,7 @@
  *  - handle(job): needs the engine (PS, VGCAI, VGCSim). Runs in the Web Worker, or in a Node thread (bench/advisor.cjs).
  *    jobs: { op:'read', mine, opp }                    -> reading of the game plans (readTeam)
  *          { op:'match', sets:[text], opps:[text] }    -> [{ t: traits, v: [[matchup with each foe] per opp] }], Mega form when it has one
- *          { op:'swap', team:[text], pairs:[{ out, set }], opp }  -> [reading] (out: index or null)
+ *          { op:'swap', team:[text], pairs:[{ ch:[[out, set text], ...] }], opp }  -> [reading] (out: index or null; one change, or two for a pair)
  *          { op:'play', mine, opp, n, seed, ai:'smart'|'fast', oppPick, keep, from } -> { out:[1|0.5|0|null], fall, fallbacks, games (keep: turn by turn) }
  *          { op:'show', mine, opp, oppPick, neu, tops, games, seed } -> { win:[game], lose:[game] }: the flowcharts (in worker.js, only with env.flows)
  *  - search(input, env): the whole path, no engine: it sends jobs through env.run(jobs, onDone) -> Promise<[result]>.
@@ -14,9 +14,10 @@
 (function (g) {
   'use strict';
   const CFG = {
-    maxOpp: 5, diag: 200, short: 8, outs: 3, perOut: 3, cands: 16, perSpecies: 2, worse: 0.4, megaUse: 0.4, megas: 5, seen: 5, first: 3, looks: 8, bench: 0.2,
-    rounds: [{ games: 40, keep: 8 }, { games: 60, keep: 4 }, { games: 120, keep: 2 }], verify: [250, 400, 800],
-    z: 2.24, maybeSe: 1.3, maybe: 3, minOpp: 80, minCase: 5, fall: 0.4, maxCrash: 0.05, chunk: { fast: 25, smart: 10 },
+    maxOpp: 5, diag: 200, short: 8, outs: 3, perOut: 3, cands: 16, pairs: 10, ones: 12, cores: 42, perSpecies: 2, worse: 0.4, megaUse: 0.4, megas: 5, seen: 5, first: 3, looks: 8, bench: 0.2,
+    core: { teams: 5, lift: 0.7 }, // two species that make a core: seen together in at least so many top teams, this much (log2) more often than by chance
+    rounds: [{ games: 40, keep: 8 }, { games: 60, keep: 5 }, { games: 120, keep: 3 }], verify: [250, 400, 800],
+    z: 2.39, zOpp: 2, opp: 8, drop: 3, maybeSe: 1.5, maybe: 3, minOpp: 80, minCase: 5, fall: 0.4, maxCrash: 0.05, chunk: { fast: 25, smart: 10 },
     seeds: { looks: 300001, diag: 100001, select: 400001, verify: 500001 },
   };
 
@@ -70,14 +71,16 @@
   //  weak   { d }: its best plan is worth more than mine (shown, never used to rank)
   // ans: foe -> [[mine that beats it by itself, '' or the speed control it needs]]; stop: 'condition|setter' -> mine that can take it away.
   // Two readings are compared through them (compare), because the opponent's best plan may simply become another one. neu (index): the newcomer
+  // alt: the best plan that rests on a newcomer (it closes the game, or sets the speed control or the weather); neu: index, or [two indexes]
   function readTeam(mine, opp, neu) {
     const b = battleOf(mine, opp), A = b.sides[0].pokemon, B = b.sides[1].pokemon;
     const PM = VGCAI.gamePlans(b, b.sides[0]), PH = VGCAI.gamePlans(b, b.sides[1]);
-    const out = { me: null, he: null, probs: [], foes: B.map(spOf), neu: neu === undefined ? null : spOf(A[neu]), ans: {}, stop: {} };
+    const out = { me: null, he: null, probs: [], foes: B.map(spOf), neu: neu === undefined ? null : [].concat(neu).map(i => spOf(A[i])), alt: null, ans: {}, stop: {} };
     if (!PM.length || !PH.length) return out;
     const M = PM[0], H = PH[0], nA = i => i >= 0 ? spOf(A[i]) : null, nB = i => i >= 0 ? spOf(B[i]) : null, P = out.probs;
     const tell = (p, n) => ({ s: +p.s.toFixed(2), p: n(p.p), mega: n(p.mega), speed: p.speed, setter: n(p.setter), weather: p.weather, wx: n(p.wxSetter), sub: p.sub.map(n) });
     out.me = tell(M, nA); out.he = tell(H, nB);
+    if (neu !== undefined) { const N = [].concat(neu), a = PM.find(p => N.includes(p.p) || N.includes(p.setter) || N.includes(p.wxSetter)); if (a) out.alt = tell(a, nA); }
     const beats = (i, j) => PM.some(p => p.p === i && p.beats.includes(j)) && !(H.speed === 'trickroom' && j === H.p && H.beats.includes(i));
     B.forEach((q, j) => { out.ans[nB(j)] = A.map((p, i) => i).filter(i => beats(i, j)).map(i => [nA(i), PM.some(p => p.p === i && !p.speed && p.beats.includes(j)) ? '' : PM.find(p => p.p === i && p.beats.includes(j)).speed]); });
     const terrain = A.some(p => p.ability === 'psychicsurge');
@@ -115,7 +118,7 @@
       });
       // the weathers it brings by ability or lives on (Swift Swim...), and its number in the Pokedex (two forms of a species cannot be together)
       const b = battleOf(raw, raw), p = b.sides[0].pokemon[0], ab = [p.ability, lastAb(b, p)];
-      return { v, can, num: p.species.num, sets: ab.map(a => WX_AB[a]).filter(Boolean), wants: ab.map(a => WX_AB[a] || WX_USE[a]).filter(Boolean) };
+      return { v, can, num: p.species.num, sets: ab.map(a => WX_AB[a]).filter(Boolean), gives: [...weathers(b, p)].concat(['tailwind', 'trickroom'].filter(c => hasMv(p, c))), wants: ab.map(a => WX_AB[a] || WX_USE[a]).filter(Boolean) };
     });
   }
   // games of one version against one opponent. fall: in how many of my losses the Pokemon the AI was playing for fell by turn 2, and to whom
@@ -145,7 +148,7 @@
     P.g++; if (won) P.w++; if (fin) P.fin[fin] = (P.fin[fin] || 0) + 1; megas.forEach(m => { P.mega[m] = (P.mega[m] || 0) + 1; });
   }
   // The game plan of my team against one opponent, with the fours really brought (tops: [mine, theirs], from the games) or, before any game,
-  // with those the AI chooses in job.n team previews. neu: index of the newcomer -> in how many of them it is brought and leads
+  // with those the AI chooses in job.n team previews. neu: index of the newcomer (or [two] for a pair) -> in how many of them it is brought (at least one of a pair; all: both) and leads
   function role(job) {
     const a = toSets(job.mine), b = toSets(job.opp); let tops = job.tops;
     if (!tops) {
@@ -161,9 +164,10 @@
     const most = o => Object.keys(o).sort((p, q) => o[q] - o[p])[0], x = battleOf(a, b); let plan = null;
     const evolved = p => { const m = most(p.mega); return m && p.lead.concat(p.back).find(s => sameMon(m, s)); };
     // the four to explain: the most used among those with the newcomer when it is brought at least now and then, else the most used of all
-    const got = at(p => p.idx.includes(job.neu)), mine = got >= CFG.bench * n && L[0].find(p => p.idx.includes(job.neu)) || L[0][0], top = [mine, L[1][0]];
+    const N = [].concat(job.neu), any = I => N.some(i => I.includes(i)), whole = I => N.every(i => I.includes(i)), all = at(p => whole(p.idx));
+    const got = at(p => any(p.idx)), mine = N.length > 1 && all >= CFG.bench * n && L[0].find(p => whole(p.idx)) || got >= CFG.bench * n && L[0].find(p => any(p.idx)) || L[0][0], top = [mine, L[1][0]];
     try { plan = top.map((p, s) => VGCAI.matchPlan(x, x.sides[s], p.idx, s ? null : job.oppPick || null, most(p.fin), evolved(p))); } catch (e) { plan = null; }
-    return { n, got, lead: at(p => p.idx.slice(0, 2).includes(job.neu)), sim: !!job.tops, top: top.map(p => ({ lead: p.lead, back: p.back, g: p.g, w: p.w, mega: p.mega })), plan };
+    return { n, got, all, each: N.map(i => at(p => p.idx.includes(i))), lead: at(p => any(p.idx.slice(0, 2))), sim: !!job.tops, top: top.map(p => ({ lead: p.lead, back: p.back, g: p.g, w: p.w, mega: p.mega })), plan };
   }
   // One against one with every foe: [its species, my best move, what it takes away in % of the foe's HP, the foe's best move, its %, do I move first? (priority of those moves, then speed)]
   function duels(job) {
@@ -180,12 +184,15 @@
     if (job.op === 'play') return play(job);
     if (job.op === 'role') return role(job);
     if (job.op === 'duels') return duels(job);
-    if (job.op === 'swap') { const o = readable(toSets(job.opp)); return job.pairs.map(p => readTeam(readable(toSets(swapText(job.team, p.out, p.set))), o, p.out == null ? job.team.length : p.out)); }
+    if (job.op === 'swap') { const o = readable(toSets(job.opp)); return job.pairs.map(p => readTeam(readable(toSets(swapAll(job.team, p.ch))), o, placesOf(job.team.length, p.ch))); }
     throw new Error('lavoro sconosciuto: ' + job.op);
   }
 
   // ---------- the half without the engine ----------
-  const swapText = (team, out, set) => (out == null ? team.concat([set]) : team.map((t, i) => i === out ? set : t)).join('\n\n');
+  // ch: [[out index or null, set text], ...]; the ones without a place to take go at the end, in order
+  const swapAll = (team, ch) => team.map((t, i) => { const c = ch.find(q => q[0] === i); return c ? c[1] : t; }).concat(ch.filter(q => q[0] == null).map(q => q[1])).join('\n\n');
+  const swapText = (team, out, set) => swapAll(team, [[out, set]]);
+  const placesOf = (n, ch) => { let end = n; const L = ch.map(q => q[0] == null ? end++ : q[0]); return L.length > 1 ? L : L[0]; };
   const sevOf = r => r.probs.reduce((t, p) => t + (p.t === 'weak' ? 0 : p.sev), 0);
   const mean = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0;
   const perOpp = (total, k) => Math.ceil(total / k);
@@ -200,10 +207,12 @@
       if (!b.length) return;
       const d = b.map((x, i) => c[i] - x), m = mean(d);
       D.push(m); n += d.length; varSum += d.length > 1 ? d.reduce((t, x) => t + (x - m) * (x - m), 0) / (d.length - 1) / d.length : 1;
-      byOpp.push({ o: k, base: 100 * mean(b), wr: 100 * mean(c), n: d.length });
+      const e = d.length > 1 ? 100 * Math.sqrt(d.reduce((t, x) => t + (x - m) * (x - m), 0) / (d.length - 1) / d.length) : 100;
+      byOpp.push({ o: k, base: 100 * mean(b), wr: 100 * mean(c), n: d.length, up: 100 * m >= Math.max(CFG.opp, CFG.zOpp * e) });
     });
     const diff = 100 * mean(D), se = D.length ? 100 * Math.sqrt(varSum) / D.length : 100, lo = diff - z * se, hi = diff + z * se;
-    return { kind: lo > 0 ? 'ok' : diff >= Math.max(CFG.maybe, CFG.maybeSe * se) ? 'maybe' : 'no', diff, lo, hi, n,
+    // 'part': no gain on the whole, but a clear one against some of the opponents, and nothing thrown away against the others
+    return { kind: lo > 0 ? 'ok' : diff >= Math.max(CFG.maybe, CFG.maybeSe * se) ? 'maybe' : byOpp.length > 1 && diff > -CFG.drop && byOpp.some(q => q.up) ? 'part' : 'no', diff, lo, hi, n,
       base: mean(byOpp.map(x => x.base)), wr: mean(byOpp.map(x => x.wr)), byOpp };
   }
   function sumFall(list) {
@@ -266,7 +275,35 @@
   function synergy(x) {
     const N = x.metaTeams.length, f = {}, co = {}, mine = x.team.map(m => m.base), out = {};
     x.metaTeams.forEach(t => { const s = new Set(t); s.forEach(b => { f[b] = (f[b] || 0) + 1; mine.forEach(m => { if (m !== b && s.has(m)) co[m + '|' + b] = (co[m + '|' + b] || 0) + 1; }); }); });
-    Object.keys(f).forEach(b => { if (!mine.includes(b) && together(x, b, mine) >= CFG.seen) out[b] = mean(mine.map(m => Math.log2(((co[m + '|' + b] || 0) + 2) / ((f[m] || 0) * f[b] / N + 2)))); });
+    Object.keys(f).forEach(b => {
+      if (mine.includes(b)) return;
+      if (together(x, b, mine) >= CFG.seen) out[b] = mean(mine.map(m => Math.log2(((co[m + '|' + b] || 0) + 2) / ((f[m] || 0) * f[b] / N + 2))));
+      // or a true core with only one of mine (Pelipper and Archaludon): half of its lift, to stay on the scale of the mean
+      const c = coreWith(x, b, mine); if (c) out[b] = Math.max(out[b] || 0, c.lift / 2);
+    });
+    return out;
+  }
+  // the species of L that makes the strongest core with b in the top teams: { with, n: teams, lift } or null
+  function coreWith(x, b, L) {
+    const N = x.metaTeams.length, has = s => x.metaTeams.filter(t => t.includes(s)), B = has(b); let best = null;
+    L.forEach(m => { if (m === b) return; const n = B.filter(t => t.includes(m)).length; if (n < CFG.core.teams) return; const lift = Math.log2((n + 2) / (has(m).length * B.length / N + 2)); if (lift >= CFG.core.lift && (!best || lift > best.lift)) best = { with: m, n, lift: +lift.toFixed(2) }; });
+    return best;
+  }
+  // cores of the top teams made of two species that I do not have: [{ a, b (pool indexes, sets seen in the same teams when possible), n, lift }]
+  function cores(x, pool) {
+    const mine = new Set(x.team.map(m => m.base)), N = x.metaTeams.length, f = {}, co = {}, by = {}, out = [];
+    x.metaTeams.forEach(t => { const s = [...new Set(t)].sort(); s.forEach((a, i) => { f[a] = (f[a] || 0) + 1; if (!mine.has(a)) s.slice(i + 1).forEach(b => { if (!mine.has(b)) co[a + '|' + b] = (co[a + '|' + b] || 0) + 1; }); }); });
+    pool.forEach((m, k) => (by[m.base] = by[m.base] || []).push(k));
+    Object.keys(co).sort().forEach(k => {
+      const [a, b] = k.split('|'), n = co[k], lift = Math.log2((n + 2) / (f[a] * f[b] / N + 2));
+      if (n < CFG.core.teams || lift < CFG.core.lift || !by[a] || !by[b]) return;
+      let best = null;
+      by[a].forEach(i => by[b].forEach(j => {
+        const p = pool[i], q = pool[j]; if (p.item && p.item === q.item) return;
+        const s = (p.at || []).filter(t => (q.at || []).includes(t)).length * 100 + p.n + q.n; if (!best || s > best.s) best = { s, a: i, b: j };
+      }));
+      if (best) out.push({ a: best.a, b: best.b, n, lift });
+    });
     return out;
   }
   const probKey = p => p.t + '|' + (p.t === 'cond' ? p.cond : p.foe || '');
@@ -276,8 +313,8 @@
     const fixes = [], adds = [];
     before.forEach((r, o) => {
       const a = after[o].probs.filter(p => p.t !== 'weak'), b = r.probs.filter(p => p.t !== 'weak'), sev = (L, p) => { const x = L.find(q => probKey(q) === probKey(p)); return x ? x.sev : 0; };
-      const A = after[o], ans = (r, f) => (r.ans && r.ans[f]) || [], stop = (r, p) => (r.stop && r.stop[p.cond + '|' + p.foe]) || [], me = p => ans(A, p.foe).find(x => x[0] === A.neu);
-      b.forEach(p => { if (sev(a, p) < p.sev && (p.t === 'cond' ? stop(A, p).includes(A.neu) : me(p))) fixes.push(Object.assign({ o }, p, { how: p.t === 'cond' ? '' : me(p)[1] })); });
+      const A = after[o], ans = (r, f) => (r.ans && r.ans[f]) || [], stop = (r, p) => (r.stop && r.stop[p.cond + '|' + p.foe]) || [], neu = [].concat(A.neu || []), me = p => ans(A, p.foe).find(x => neu.includes(x[0]));
+      b.forEach(p => { if (sev(a, p) < p.sev && (p.t === 'cond' ? stop(A, p).some(s => neu.includes(s)) : me(p))) fixes.push(Object.assign({ o }, p, { how: p.t === 'cond' ? '' : me(p)[1] })); });
       // lost: fewer of mine beat it by themselves, or the two that took it away together are no longer both there
       const lost = p => ans(A, p.foe).length < ans(r, p.foe).length || (p.t === 'closer' && !p.two && !p.by.length && b.some(q => q.t === 'closer' && q.foe === p.foe && q.two));
       a.forEach(p => { if (sev(b, p) < p.sev && (p.t === 'cond' ? stop(r, p).length > 0 : lost(p))) adds.push(Object.assign({ o }, p)); });
@@ -286,17 +323,36 @@
   }
   // the ones that go on to the games: the best of each kind of change in turn (no kind is trusted alone), with room for different
   // species and different Pokemon leaving; new Mega Stones take at most CFG.megas places
-  function pickCands(list, outs) {
-    const perOut = Math.max(CFG.perOut, Math.ceil(CFG.cands / Math.max(1, outs))), out = [], sp = {}, by = {};
+  function pickCands(list, outs, total) {
+    const max = total || CFG.cands, perOut = Math.max(CFG.perOut, Math.ceil(max / Math.max(1, outs))), out = [], sp = {}, by = {};
     const fits = c => !out.includes(c) && (sp[c.set.base] || 0) < CFG.perSpecies && (c.out == null || (by[c.out] || 0) < perOut) && !out.some(x => x.out === c.out && x.set === c.set);
     let megas = 0;
     const add = c => { out.push(c); if (c.set.mega) megas++; sp[c.set.base] = (sp[c.set.base] || 0) + 1; by[c.out] = (by[c.out] || 0) + 1; };
-    const L = list.slice().sort((a, b) => b.score - a.score || a.id - b.id);
-    for (let more = true; more && out.length < CFG.cands;) {
+    const L = list.slice().sort((a, b) => b.score - a.score || a.id - b.id), roads = L.filter(q => q.road).sort((a, b) => b.gain - a.gain || a.id - b.id);
+    for (let more = true; more && out.length < max;) {
       more = false;
-      for (const w of ['beat', 'cond', 'guard', 'mate', 'solid']) { if (out.length >= CFG.cands) break; const c = L.find(q => q.kind === w && fits(q) && !(q.set.mega && megas >= CFG.megas)); if (c) { add(c); more = true; } }
+      for (const w of ['beat', 'cond', 'road', 'guard', 'mate', 'solid']) { if (out.length >= max) break; const c = (w === 'road' ? roads : L.filter(q => q.kind === w)).find(q => fits(q) && !(q.set.mega && megas >= CFG.megas)); if (c) { add(c); more = true; } }
     }
     return out.sort((a, b) => b.score - a.score || a.id - b.id);
+  }
+  // the pairs that go on: in turn the best score and the best new game plan, a species in three of them at most
+  function pickPairs(list, max) {
+    const road = p => p.gain + 0.5 * Math.min(2, p.core.lift); // a proven core before two that are seldom together
+    const by = [list.slice().sort((a, b) => b.score - a.score || a.id - b.id), list.filter(q => q.road).sort((a, b) => road(b) - road(a) || a.id - b.id)], out = [], sp = {};
+    const fits = c => !out.some(x => x.set === c.set && x.more.set === c.more.set) && [c.set, c.more.set].every(s => (sp[s.base] || 0) < 3);
+    for (let more = true; more && out.length < max;) { more = false; for (const L of by) { const c = out.length < max && L.find(fits); if (c) { out.push(c); [c.set, c.more.set].forEach(s => { sp[s.base] = (sp[s.base] || 0) + 1; }); more = true; } } }
+    return out.sort((a, b) => b.score - a.score || a.id - b.id);
+  }
+  // Who goes on after a round. The mean over the opponents alone would throw away whoever solves one match-up and is neutral in the others:
+  // in turn the best mean, the best 'reach' (gains count whole, losses half) and the best of the type (one change or a pair) still missing.
+  // L: [{ p, wr, reach }]; last: different species
+  function goOn(L, keep, last) {
+    const wr = (a, b) => b.wr - a.wr || a.p.id - b.p.id, A = L.slice().sort(wr), R = L.slice().sort((a, b) => b.reach - a.reach || wr(a, b)), out = [];
+    const names = c => [c.p.set.base].concat(c.p.more ? c.p.more.set.base : []);
+    const fits = c => !out.includes(c) && !(last && out.some(o => !!o.p.more === !!c.p.more && names(o).some(b => names(c).includes(b))));
+    const lanes = [() => A.find(fits), () => R.find(fits), () => { const p = out.filter(c => c.p.more).length, want = p * 2 < out.length; return A.find(c => !!c.p.more === want && fits(c)) || A.find(fits); }];
+    for (let i = 0; out.length < keep; i++) { const c = lanes[i % 3](); if (!c) break; out.push(c); }
+    return out;
   }
 
   async function search(x, env) {
@@ -325,6 +381,7 @@
     phase(3, 'Scelgo i cambi da provare');
     const open = x.team.map((_, i) => i).filter(i => !x.locked.includes(i));
     let outs = [null];
+    const four = team.length === 4; // two free places: only pairs are tried, so that every version has six Pokemon
     if (!fill) {
       const less = await env.run(open.flatMap(i => x.opps.map(o => ({ op: 'read', mine: team.filter((_, k) => k !== i).join('\n\n'), opp: o.text }))));
       outs = open.map((i, a) => { const R = less.slice(a * K, a * K + K); return { i, s: mean(R.map(sevOf)), h: mean(R.map(r => r.he ? r.he.s : 0)) - mean(R.map(r => r.me ? r.me.s : 0)) }; })
@@ -336,57 +393,85 @@
     const MT = all.slice(0, x.team.length), M = all.slice(x.team.length), mates = x.team.map((m, i) => Object.assign({}, m, { num: MT[i].num }));
     pool.forEach((m, i) => { pool[i] = Object.assign({}, m, { num: M[i].num }); });
     // what the change is worth in the direct duels: the newcomer against the one that leaves, each only where it would be brought
+    const free = L => MT.filter((_, j) => !L.includes(j));
     const gain = (k, i) => { const bar = bars(MT.filter((_, j) => j !== i), K); return worth(M[k], bar) - (i === null ? 0 : worth(MT[i], bar)); };
-    const base0 = fill ? obvious({ team: mates, pool, metaTeams: x.metaTeams }) : null;
+    const base0 = fill ? obvious({ team: mates, pool, metaTeams: x.metaTeams }) : null, base1 = four && base0 ? obvious({ team: mates.concat(base0), pool, metaTeams: x.metaTeams }) : null;
     // a Pokemon that brings or lives on a weather, next to a team-mate that brings another one
     const clash = (k, out) => { const W = [].concat(...MT.filter((_, i) => i !== out).map(t => t.sets)); return W.length && M[k].wants.length && !M[k].wants.some(w => W.includes(w)); };
     const foesOf = read.map(r => r.foes);
     const list = shortList(pool, M, foesOf, read.map(r => r.probs), fall, synergy(x), bars(MT, K));
-    const pairs = []; list.forEach(c => outs.forEach(i => { if (legal(mates, i, pool[c.k]) && !(base0 && base0.base === pool[c.k].base)) pairs.push({ id: pairs.length, out: i, set: pool[c.k], kind: c.kind, mu: gain(c.k, i) - (clash(c.k, i) ? 1 : 0) }); }));
-    const cut = [], where = []; for (let i = 0; i < pairs.length; i += 6) x.opps.forEach((o, k) => { cut.push({ op: 'swap', team, pairs: pairs.slice(i, i + 6).map(p => ({ out: p.out, set: p.set.text })), opp: o.text }); where.push([i, k]); });
+    const pairs = [], stay = L => mates.filter((_, i) => !L.includes(i));
+    const single = () => list.forEach(c => outs.forEach(i => { if (legal(mates, i, pool[c.k]) && !(base0 && base0.base === pool[c.k].base)) pairs.push({ id: pairs.length, out: i, set: pool[c.k], kind: c.kind, mu: gain(c.k, i) - (clash(c.k, i) ? 1 : 0), core: coreWith(x, pool[c.k].base, stay([i]).map(m => m.base)), give: M[c.k].gives }); }));
+    if (!four) single();
+    // two free or unlocked places: also cores of two Pokemon found in the top teams, which can bring a game plan the team does not have
+    const two = fill ? (four ? [[null, null]] : []) : outs.flatMap((i, a) => outs.slice(a + 1).map(j => [i, j]));
+    if (two.length) {
+      const bar = bars(free(two[0]), K), sp = {}, C = cores(x, pool).map(c => Object.assign(c, { s: Math.min(2.5, c.lift) / 2.5 + worth(M[c.a], bar) + worth(M[c.b], bar) })).sort((p, q) => q.s - p.s || q.n - p.n || p.a - q.a)
+        .filter(c => { const b = [pool[c.a].base, pool[c.b].base]; if (b.some(q => (sp[q] || 0) >= 3)) return false; b.forEach(q => { sp[q] = (sp[q] || 0) + 1; }); return true; });
+      const fit = (c, I) => { const T = stay(I); return legal(T, null, pool[c.a]) && legal(T.concat(pool[c.a]), null, pool[c.b]); };
+      C.filter(c => two.some(I => fit(c, I))).slice(0, Math.max(14, Math.floor(CFG.cores / two.length))).forEach(c => two.forEach(I => {
+        if (!fit(c, I)) return;
+        const L = [c.a, c.b], b = bars(free(I), K), W = [].concat(...free(I).map(t => t.sets), M[c.a].sets, M[c.b].sets);
+        const bad = L.filter(k => M[k].wants.length && W.some(w => !M[k].wants.includes(w))).length;
+        pairs.push({ id: pairs.length, out: I[0], set: pool[c.a], more: { out: I[1], set: pool[c.b] }, kind: 'pair', mu: worth(M[c.a], b) + worth(M[c.b], b) - I.reduce((t, i) => t + (i === null ? 0 : worth(MT[i], b)), 0) - bad, core: { with: pool[c.b].base, n: c.n, lift: +c.lift.toFixed(2), own: true }, give: M[c.a].gives.concat(M[c.b].gives) });
+      }));
+      if (four && !pairs.length) single();
+    }
+    const chOf = p => [[p.out, p.set.text]].concat(p.more ? [[p.more.out, p.more.set.text]] : []), had = new Set([].concat(...MT.map(t => t.gives)));
+    const cut = [], where = []; for (let i = 0; i < pairs.length; i += 6) x.opps.forEach((o, k) => { cut.push({ op: 'swap', team, pairs: pairs.slice(i, i + 6).map(p => ({ ch: chOf(p) })), opp: o.text }); where.push([i, k]); });
     (await env.run(cut)).forEach((R, a) => R.forEach((r, b) => { const p = pairs[where[a][0] + b]; (p.after = p.after || [])[where[a][1]] = r; }));
-    const he0 = mean(read.map(r => r.he ? r.he.s : 0));
     const tot = L => L.reduce((t, p) => t + p.sev, 0);
-    pairs.forEach(p => { p.he = mean(p.after.map(r => r.he ? r.he.s : 0)) - he0; Object.assign(p, compare(read, p.after)); p.score = (tot(p.fixes) - tot(p.adds)) / K + 0.5 * p.mu; });
+    // gain: how much better than my plan of today the plan resting on the newcomer is, where it is better (another road, not a sum).
+    // road: speed control or weather that this plan uses and nobody of mine could give
+    pairs.forEach(p => {
+      Object.assign(p, compare(read, p.after));
+      p.worse = p.after.filter((r, o) => (r.he ? r.he.s : 0) - (read[o].he ? read[o].he.s : 0) > CFG.worse).length;
+      p.gain = mean(p.after.map((r, o) => r.alt ? Math.max(0, r.alt.s - (read[o].me ? read[o].me.s : 0)) : 0));
+      const R = p.after.map(r => r.alt ? [r.alt.speed, r.alt.weather].filter(c => c && !had.has(c) && p.give.includes(c)) : []), uses = R.filter(c => c.length).length;
+      p.road = uses ? [...new Set([].concat(...R))] : null;
+      p.score = (tot(p.fixes) - tot(p.adds)) / K + 0.5 * p.mu + 0.3 * Math.min(1, p.gain) + (p.core ? 0.1 * Math.min(2, p.core.lift) : 0);
+    });
     // a second Mega Stone only if the plan would really evolve it against enough of the opponents
-    const used = p => !p.set.mega || !x.team.some((m, i) => m.mega && i !== p.out) || p.after.filter(r => r.me && r.me.mega === r.neu).length >= CFG.megaUse * K;
-    const good = pairs.filter(p => used(p) && (fill || p.he <= CFG.worse));
-    const cands = pickCands(good.length ? good : pairs, outs.length);
-    const tell = p => ({ out: p.out == null ? null : x.team[p.out].id, set: p.set, at: p.out == null ? team.length : p.out, way: p.kind, seen: together(x, p.set.base, x.team.filter((_, i) => i !== p.out).map(m => m.base)), fixes: p.fixes, adds: p.adds, plans: p.after.map(r => ({ me: r.me, he: r.he })), score: +p.score.toFixed(3) });
+    const used = p => !p.set.mega || !x.team.some((m, i) => m.mega && i !== p.out) || p.after.filter(r => r.me && r.neu.includes(r.me.mega)).length >= CFG.megaUse * K;
+    // out only when their plan gets better against more than half of the opponents: one bad match-up is not a reason
+    const good = pairs.filter(p => (p.more || used(p)) && (fill || p.worse * 2 <= K)), ones = L => L.filter(p => !p.more), twos = pickPairs(good.filter(p => p.more), four ? CFG.cands : CFG.pairs);
+    const solo = ones(good).length ? ones(good) : ones(pairs), cands = (solo.length ? pickCands(solo, outs.length, twos.length ? CFG.ones : CFG.cands) : []).concat(twos);
+    const nameOut = i => i == null ? null : x.team[i].id;
+    const tell = p => ({ out: nameOut(p.out), set: p.set, at: p.out == null ? team.length : p.out, more: p.more && { out: nameOut(p.more.out), set: p.more.set, at: p.more.out == null ? team.length + 1 : p.more.out }, way: p.kind, core: p.core, road: p.road, alts: p.after.map(r => r.alt), seen: together(x, p.set.base, x.team.filter((_, i) => i !== p.out).map(m => m.base)), fixes: p.fixes, adds: p.adds, plans: p.after.map(r => ({ me: r.me, he: r.he })), score: +p.score.toFixed(3) });
     res.cands = cands.map(tell);
     // the first ones shown, of different species, with their card: duels, the fours, the plan
     // among the first few species, those the AI would bring in at least one match-up
-    const kinds = new Set(), few = res.cands.filter(c => !kinds.has(c.set.base) && kinds.add(c.set.base)).slice(0, 2 * CFG.first);
+    const kinds = new Set(), few = res.cands.filter(c => !c.more && !kinds.has(c.set.base) && kinds.add(c.set.base)).slice(0, 2 * CFG.first).concat(res.cands.filter(c => c.more).slice(0, 4));
+    const neuOf = t => t.more ? [t.at, t.more.at] : t.at, textOf = t => swapAll(team, [[t.out == null ? null : t.at, t.set.text]].concat(t.more ? [[t.more.out == null ? null : t.more.at, t.more.set.text]] : []));
     const cards = async (L, tops) => {
       const jobs = [], put = [];
-      const old = [...new Set(L.map(t => t.out).filter(Boolean))];
-      L.forEach(t => { jobs.push({ op: 'duels', set: t.set.text, opps: x.opps.map(o => o.text) }); put.push(r => { t.duels = r; }); t.role = []; });
-      old.forEach(id => { jobs.push({ op: 'duels', set: x.team.find(m => m.id === id).text, opps: x.opps.map(o => o.text) }); put.push(r => { L.forEach(t => { if (t.out === id) t.old = r; }); }); });
-      L.forEach((t, v) => x.opps.forEach((o, k) => { jobs.push({ op: 'role', mine: swapText(team, t.out == null ? null : t.at, t.set.text), opp: o.text, oppPick: o.pick || undefined, neu: t.at, tops: tops && tops[v][k], n: CFG.looks, seed: CFG.seeds.looks }); put.push(r => { t.role[k] = r; }); }));
+      const parts = L.flatMap(t => t.more ? [t, t.more] : [t]), old = [...new Set(parts.map(t => t.out).filter(Boolean))];
+      parts.forEach(t => { jobs.push({ op: 'duels', set: t.set.text, opps: x.opps.map(o => o.text) }); put.push(r => { t.duels = r; }); }); L.forEach(t => { t.role = []; });
+      old.forEach(id => { jobs.push({ op: 'duels', set: x.team.find(m => m.id === id).text, opps: x.opps.map(o => o.text) }); put.push(r => { parts.forEach(t => { if (t.out === id) t.old = r; }); }); });
+      L.forEach((t, v) => x.opps.forEach((o, k) => { jobs.push({ op: 'role', mine: textOf(t), opp: o.text, oppPick: o.pick || undefined, neu: neuOf(t), tops: tops && tops[v][k], n: CFG.looks, seed: CFG.seeds.looks }); put.push(r => { t.role[k] = r; }); }));
       (await env.run(jobs)).forEach((r, i) => put[i](r));
     };
-    if (env.estimate) { await cards(few); const on = few.filter(t => t.role.some(r => r && r.got >= CFG.bench * r.n)); res.first = (on.length ? on : few).slice(0, CFG.first); env.estimate(Object.assign({}, res)); }
+    if (env.estimate) { await cards(few); const on = few.filter(t => t.role.some(r => r && r.got >= CFG.bench * r.n)); const F = on.length ? on : few; res.first = F.filter(t => !t.more).slice(0, CFG.first).concat(F.filter(t => t.more).slice(0, CFG.first)); env.estimate(Object.assign({}, res)); }
     if (x.estimateOnly || !cands.length) { res.tips = []; return res; }
     // 4) selection with Fast-Sim, always on new games
-    let left = cands.map(p => ({ p, text: swapText(team, p.out, p.set.text), out: x.opps.map(() => []) })), seed = CFG.seeds.select;
+    let left = cands.map(p => ({ p, text: swapAll(team, chOf(p)), out: x.opps.map(() => []) })), seed = CFG.seeds.select;
     for (const rd of CFG.rounds) {
       if (left.length <= rd.keep && rd !== CFG.rounds[CFG.rounds.length - 1]) continue;
       phase(4, 'Seleziono i cambi', perOpp(rd.games, K) * K * left.length);
       const r = await playAll(left.map(c => c.text), rd.games, seed, 'fast'); seed += perOpp(rd.games, K);
       left.forEach((c, v) => c.out.forEach((o, k) => o.push(...r.out[v][k])));
       left = left.filter(c => { const a = [].concat(...c.out); return a.filter(q => q === null).length <= CFG.maxCrash * a.length; });
-      left.sort((a, b) => rate(b.out) - rate(a.out) || a.p.id - b.p.id);
+      left.forEach(c => { const g = c.out.map((o, k) => 100 * mean(okOf(o)) - res.diag.by[k]); c.wr = rate(c.out); c.reach = mean(g.map(d => d > 0 ? d : d / 2)); });
       // how each one did here: the first ones shown stay on the page also when they do not go on
       left.forEach(c => { c.p.sel = { n: okOf([].concat(...c.out)).length, wr: rate(c.out) }; });
-      const sp = new Set(), last = rd === CFG.rounds[CFG.rounds.length - 1];
-      left = left.filter(c => { if (!last) return true; if (sp.has(c.p.set.base)) return false; sp.add(c.p.set.base); return true; }).slice(0, rd.keep);
+      left = goOn(left, rd.keep, rd === CFG.rounds[CFG.rounds.length - 1]);
     }
     cands.forEach((p, i) => { if (p.sel) res.cands[i].sel = p.sel; });
     // a team to fill has no fair term of comparison without the obvious choice: estimates only
     if (fill && !base0) { res.tips = []; res.tried = []; return res; }
     // 5) check with Deep-Sim on seeds never used: only these numbers are shown
-    const now = base0 ? swapText(team, null, base0.text) : team.join('\n\n');
-    phase(5, 'Verifico i finalisti', perOpp(games, K) * K * (left.length + 1));
+    const now = base0 ? swapAll(team, [[null, base0.text]].concat(base1 ? [[null, base1.text]] : [])) : team.join('\n\n');
+    phase(5, 'Verifico ' + (left.length > 1 ? left.length + ' cambi' : 'il cambio') + (fill ? ' e il confronto, ' : ' e il team di adesso, ') + games + ' partite ciascuno', perOpp(games, K) * K * (left.length + 1));
     const V = await playAll([now].concat(left.map(c => c.text)), games, CFG.seeds.verify, 'smart', true);
     res.base = { wr: rate(V.out[0]), n: [].concat(...V.out[0]).filter(q => q !== null).length, by: V.out[0].map(o => 100 * mean(okOf(o))) };
     res.fall = sumFall(V.raw[0]).top;
@@ -396,8 +481,9 @@
     await cards(res.tried, fours.slice(1));
     // and the usual four of the team as it was, to say who is enough where the newcomer stays out
     res.base.four = fours[0].map(T => { const p = Object.keys(T[0]).map(k => T[0][k]).sort((a, b) => b.g - a.g)[0]; return p ? { lead: p.lead, back: p.back } : null; });
-    res.tips = res.tried.filter(t => t.kind !== 'no').sort((a, b) => (b.kind === 'ok') - (a.kind === 'ok') || b.diff - a.diff);
-    if (base0) { res.obvious = base0; if (!res.tips.length) { const t = { kind: 'obvious', out: null, at: team.length, set: base0, fixes: [], adds: [] }; await cards([t], [fours[0]]); res.tips = [t]; } }
+    const rank = { ok: 0, maybe: 1, part: 2 };
+    res.tips = res.tried.filter(t => t.kind !== 'no').sort((a, b) => rank[a.kind] - rank[b.kind] || b.diff - a.diff);
+    if (base0) { res.obvious = base0; res.obvious2 = base1; if (!res.tips.length) { const t = { kind: 'obvious', out: null, at: team.length, set: base0, more: base1 ? { out: null, at: team.length + 1, set: base1 } : undefined, fixes: [], adds: [] }; await cards([t], [fours[0]]); res.tips = [t]; } }
     // the check is over: whoever stops from here on keeps its result, only without the flowcharts
     if (env.checked) env.checked(Object.assign({}, res));
     // flowcharts of the advice: games already played (and a few more), where the newcomer is brought
@@ -408,7 +494,7 @@
       shown.forEach(t => { const v = res.tried.indexOf(t); t.flows = x.opps.map(() => null); x.opps.forEach((o, k) => {
         const r = t.role[k]; if (!r || r.got < CFG.bench * r.n) return;
         const games = [].concat(...V.raw[v + 1].filter((_, i) => V.opp[v + 1][i] === k).map(q => q.games));
-        jobs.push({ op: 'show', mine: swapText(team, t.out == null ? null : t.at, t.set.text), opp: o.text, oppPick: o.pick || undefined, neu: t.at, tops: fours[v + 1][k], games, seed: CFG.seeds.verify }); put.push(f => { t.flows[k] = f; });
+        jobs.push({ op: 'show', mine: textOf(t), opp: o.text, oppPick: o.pick || undefined, neu: neuOf(t), tops: fours[v + 1][k], games, seed: CFG.seeds.verify }); put.push(f => { t.flows[k] = f; });
       }); });
       (await env.run(jobs)).forEach((f, i) => put[i](f));
     }
@@ -430,5 +516,5 @@
     };
   }
 
-  g.VGCAdvisor = { queue, CFG, handle, search, check, verdict, rate, perOpp, legal, obvious, shortList, synergy, compare, pickCands, sumFall, sevOf, swapText };
+  g.VGCAdvisor = { queue, CFG, handle, search, check, verdict, rate, perOpp, legal, obvious, shortList, synergy, coreWith, cores, compare, pickCands, pickPairs, goOn, swapAll, sumFall, sevOf, swapText };
 })(typeof window !== 'undefined' ? window : globalThis);

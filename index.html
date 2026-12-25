@@ -424,11 +424,13 @@ header.mt-head p{margin-inline:auto}
 .opt-res{display:flex;flex-direction:column;gap:12px;border-top:1px solid var(--line);padding-top:14px}.opt-res h4{margin:4px 0 -6px;font:italic 700 20px/1.2 var(--f-display)}.opt-res h5{margin:4px 0 -4px;font:italic 700 16px/1.2 var(--f-display)}
 .opt .info{margin-inline:0;max-width:none}
 .opt-k{align-self:center;padding:3px 9px;border-radius:999px;background:var(--track);color:var(--ink2);font:600 12px/1.3 var(--f-body);white-space:nowrap}
-.opt-k.k-ok{background:#1b7a43;color:#fff}.opt-k.k-maybe,.opt-k.k-some{background:var(--warn-bg);color:var(--warn)}.opt-k.k-in{background:var(--accent);color:#fff}
+.opt-k.k-ok{background:#1b7a43;color:#fff}.opt-k.k-maybe,.opt-k.k-some{background:var(--warn-bg);color:var(--warn)}.opt-k.k-in,.opt-k.k-part{background:var(--accent);color:#fff}
 .opt-hero{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}.opt-hero b{font:italic 700 32px/1 var(--f-display);color:#fff;font-variant-numeric:tabular-nums}
+.opt-two{display:grid;grid-template-columns:1fr 1fr;min-width:0}.opt-two .art{min-width:0;overflow:hidden}.opt-two .types{display:none}.opt-two .art .sp{width:104px;height:104px;left:50%;right:auto;margin:auto 0;transform:translateX(-50%)}.opt-two .item,.opt-two .mg{transform:scale(.85)}
+.opt-road{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:#8fd0ff}.opt-road .fic{flex:none}
 .opt-sub{font-size:12.5px;color:#9aa6bb;margin-top:-3px}
 .opt-bar{position:relative;height:8px;background:#2a384c;transform:skewX(-20deg)}.opt-bar i{position:absolute;top:0;bottom:0;left:0}.opt-bar .now{background:var(--accent)}.opt-bar .was{width:3px;top:-3px;bottom:-3px;background:#fff}
-.pk .opt-k:not(.k-ok):not(.k-maybe){background:#2a384c;color:#c4cedb}
+.pk .opt-k:not(.k-ok):not(.k-maybe):not(.k-part){background:#2a384c;color:#c4cedb}
 .opt-out{display:flex;flex-wrap:wrap;align-items:center;gap:0 4px;font-size:12.5px;color:#9aa6bb;min-height:30px}.opt-out .sp{width:30px;height:30px;filter:grayscale(1);opacity:.7}.opt-out b{color:#e8ecf3;font-weight:600}.opt-out span{white-space:nowrap}
 .pk .opt-use{border-top:1px solid #243049;padding-top:8px}.pk .opt-use li{justify-content:space-between;gap:6px;font-size:12.5px;min-width:0}.opt-use span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .opt-use .u-in small{color:#5cb8ff;font-weight:600}.opt-use .u-some small{color:#f0b05a;font-weight:600}.opt-use small{flex:none}
@@ -3022,7 +3024,7 @@ var READY=Promise.all([
   /* --- linguetta «Ottimizzazione»: quale cambio di Pokémon aiuta contro i team scelti (al massimo 5), tra i matchup salvati e gli ultimi risultati di «Top 20» e «Tutti i team del meta». Parte solo dal pulsante.
      Metodo e limiti: tools/sim/README.md, «Ottimizza»; il percorso è VGCAdvisor.search (tools/sim/advisor.js), qui ci sono scelta, worker e schede.
      OPT.sel / lock / res: per team; res = {sig, at, games, opps:[{name, ids}], me:[id], r (risultato di search)}, l'ultima ricerca resta in localStorage (non entra nel backup) */
-  var OPT={sel:{},lock:{},res:{},n:250,run:null,msg:''},OPT_KEY='vgc-advice-v1',OPT_V=2;
+  var OPT={sel:{},lock:{},res:{},n:250,run:null,msg:''},OPT_KEY='vgc-advice-v1',OPT_V=3;
   /* ultimi risultati di «Top 20» e «Tutti» per team, solo ciò che serve per scegliere: MR[tid][mode] = {at, sig, meta, n, list:[[chiave del team, % vittorie, partite, 1 se Deep-Sim]]}.
      In localStorage, gli ultimi 5 team; non entra nel backup. Gli avversari si ritrovano dalla chiave nel meta di adesso */
   var MR={},MR_KEY='vgc-meta-sim',MRC=new WeakMap(); /* MRC: righe già pronte di mrRecs */
@@ -3113,8 +3115,8 @@ var READY=Promise.all([
       mt.push(t.sets.map(function(o){return baseId(o.id)}));
       t.sets.forEach(function(o){
         if(!S(o.id)||!(o.mv||[]).length)return;var k=o.id+'|'+(o.item||'')+'|'+o.mv.slice().sort(),x=by[k];
-        if(!x){by[k]=advMon(o);out.push(by[k]);return}
-        x.n++;if(!x.own&&o.sp&&o.sp.length===6){var y=advMon(o);x.text=y.text;x.o=o;x.own=true}
+        if(!x){by[k]=advMon(o);by[k].at=[mt.length-1];out.push(by[k]);return} /* at: in quali top team, per le coppie viste insieme */
+        x.n++;x.at.push(mt.length-1);if(!x.own&&o.sp&&o.sp.length===6){var y=advMon(o);x.text=y.text;x.o=o;x.own=true}
       });
     });
     return {pool:out,teams:mt};
@@ -3142,9 +3144,16 @@ var READY=Promise.all([
   }
   /* solo ciò che le schede mostrano: niente testi dei set, niente letture dei candidati scartati */
   function optSlim(r,part){
-    var tip=function(t){return Object.assign({},t,{set:{id:t.set.id,item:t.set.item,o:t.set.o},plans:undefined})},key=function(a,b){return a.out===b.out&&a.set.id===b.set.id};
-    return JSON.parse(JSON.stringify({mode:r.mode,games:r.games,crashed:r.crashed,played:r.played,reads:r.reads.map(function(q){return {me:q.me,he:q.he,probs:q.probs,ans:q.ans}}),diag:r.diag,base:r.base,fall:r.fall,obvious:r.obvious&&{id:r.obvious.id,shared:r.obvious.shared},cands:(r.first||[]).filter(function(c){return !(r.tips||[]).some(function(t){return key(c,t)})}).map(tip),tried:(r.tried||[]).map(function(t){return {out:t.out,wr:t.wr,base:t.base,set:{id:t.set.id}}}),tips:r.tips&&r.tips.map(tip)}));
+    var slim=function(s){return {id:s.id,item:s.item,o:s.o}},tip=function(t){return Object.assign({},t,{set:slim(t.set),more:t.more&&Object.assign({},t.more,{set:slim(t.more.set)}),plans:undefined,alts:undefined})},key=optSame;
+    return JSON.parse(JSON.stringify({mode:r.mode,games:r.games,crashed:r.crashed,played:r.played,reads:r.reads.map(function(q){return {me:q.me,he:q.he,probs:q.probs,ans:q.ans}}),diag:r.diag,base:r.base,fall:r.fall,obvious:r.obvious&&{id:r.obvious.id,shared:r.obvious.shared,more:r.obvious2&&r.obvious2.id},cands:(r.first||[]).filter(function(c){return !(r.tried||[]).some(function(t){return key(c,t)})}).map(tip),tried:(r.tried||[]).filter(function(t){return t.kind==='no'}).map(tip),tips:r.tips&&r.tips.map(tip)}));
   }
+  /* un cambio può essere una coppia: t.more è il secondo, con out, set, duels e old come il primo */
+  function optParts(t){return t.more?[t,t.more]:[t]}
+  function optIns(t){return optParts(t).map(function(q){return q.set.id})}
+  function optOuts(t){return optParts(t).map(function(q){return q.out}).filter(Boolean)}
+  function optSame(a,b){var k=function(t){return optIns(t).slice().sort().join()+'<'+optOuts(t).slice().sort().join()};return k(a)===k(b)}
+  function optNm(t){return andList(optIns(t).map(nameOf))}
+  function roadTxt(t){return t.road.map(function(c){return condName(c).replace(/^(il|la) /,'')}).join(' e ')}
   function optRun(run,jobs,on){
     return new Promise(function(ok,no){
       var out=new Array(jobs.length),next=VGCAdvisor.queue(jobs,run.own=run.own||{}),left=jobs.length;if(!left){ok(out);return}
@@ -3169,11 +3178,11 @@ var READY=Promise.all([
     var box=$('opt'),tid=teams[active].id,any=!!D&&optAll(tid).some(optCan),R=OPT.res[tid];box.textContent='';if(!D)return;
     if(any&&!SETS){loadSets().then(drawOpt);return} /* le spread servono per riconoscere i doppioni */
     var L=SETS?optList():[],lock=OPT.lock[tid]=OPT.lock[tid]||{},n=team.filter(function(q){return S(q.s)}).length,busy=simBusy(),h=el('div','card-head'),hw=el('div');
-    hw.append(el('h2','','Ottimizzazione'),el('p','','Un cambio di Pokémon contro i team che ti danno problemi.'));
+    hw.append(el('h2','','Ottimizzazione'),el('p','','Uno o due cambi di Pokémon contro i team che ti danno problemi.'));
     var inf=el('details','info'),dd=el('div');inf.append(el('summary','','Come funziona'),dd);
-    ['Legge i piani partita tuoi e dei team scelti e trova i problemi: chi chiude la partita per loro, cosa il tuo piano non toglie, quale Pokémon chiave ti cade presto. Poi cerca, tra i set dei top team, chi li risolve.',
-     'I primi cambi che vedi sono stime. Le partite li mettono alla prova: prima tutti con Fast-Sim, poi i due migliori con Deep-Sim, contro il tuo team di adesso e su partite mai usate prima.',
-     '«Promettente»: il guadagno supera il margine di errore. «Segnale debole»: è favorevole, ma può essere un caso. Il guadagno mostrato può essere più alto di quello vero. «Non portarlo» vuol dire che in quel matchup bastano gli altri: il cambio può valere lo stesso, per gli altri team. Danni e scontri uno contro uno sono stime. Con più partite il margine si riduce, ma la ricerca dura di più.',
+    ['Legge i piani partita tuoi e dei team scelti e trova i problemi: chi chiude la partita per loro, cosa il tuo piano non toglie, quale Pokémon chiave ti cade presto. Poi cerca, tra i set dei top team, chi li risolve, chi fa core con i tuoi e chi porta un piano nuovo. Con due posti liberi o sbloccati prova anche le coppie che giocano insieme nei top team.',
+     'I primi cambi che vedi sono stime. Le partite li mettono alla prova: prima tutti con Fast-Sim, poi i tre migliori con Deep-Sim, contro il tuo team di adesso e su partite mai usate prima. Il numero scelto in «Verifica» vale per ogni cambio e si divide tra i team: con più team, meno partite contro ciascuno.',
+     '«Promettente»: il guadagno supera il margine di errore. «Segnale debole»: è favorevole, ma può essere un caso. «Utile in»: in totale non cambia molto, ma contro quei team migliora in modo netto. Il guadagno mostrato può essere più alto di quello vero. «Non portarlo» vuol dire che in quel matchup bastano gli altri: il cambio può valere lo stesso, per gli altri team. Danni e scontri uno contro uno sono stime. Con più partite il margine si riduce, ma la ricerca dura di più.',
      'Sono partite tra due IA, non tra giocatori, e valgono solo per i team scelti. L’IA può usare i Pokémon di supporto peggio di te.'].forEach(function(t){dd.appendChild(el('p','',t))});
     h.append(hw,inf);box.appendChild(h);
     {
@@ -3185,7 +3194,7 @@ var READY=Promise.all([
       }
       if(any||OPT.run){
       var act=el('div','opt-act'),lb=el('label','sim-depth'),se=document.createElement('select');lb.append(el('span','','Verifica'),se);
-      [250,400,800].forEach(function(v){var o=el('option','',v+' partite');o.value=v;if(v===OPT.n)o.selected=true;se.appendChild(o)});se.disabled=!!OPT.run;se.onchange=function(){OPT.n=+se.value;optKeep()};
+      [250,400,800].forEach(function(v){var o=el('option','',v+' partite'+(L.length>1?' ('+Math.ceil(v/L.length)+' per team)':''));o.value=v;if(v===OPT.n)o.selected=true;se.appendChild(o)});se.disabled=!!OPT.run;se.onchange=function(){OPT.n=+se.value;optKeep()};
       var go=el('button','btn pri','Ottimizza');go.type='button';go.disabled=!!busy||!L.length||n<4;go.onclick=optStart;act.append(lb,go);
       if(OPT.run){var st=el('button','btn','Ferma');st.type='button';st.onclick=function(){optEnd('Ricerca fermata.')};act.appendChild(st)}
       box.appendChild(act);mselect(se);
@@ -3211,15 +3220,14 @@ var READY=Promise.all([
   var OPT_TOOLS=['followme','ragepowder','fakeout','tailwind','trickroom','icywind','electroweb','thunderwave'];
   /* cosa perde il team togliendo il Pokémon: strumenti di supporto che nessun altro ha */
   function optLost(R,t){
-    if(!t.out)return [];var sets=JSON.parse(R.sig),out=sets.filter(function(q){return q.s===t.out})[0],rest=sets.filter(function(q){return q.s!==t.out});if(!out)return [];
-    var L=OPT_TOOLS.filter(function(m){return out.mv.indexOf(m)>-1&&!rest.some(function(q){return q.mv.indexOf(m)>-1})&&t.set.o.mv.indexOf(m)<0}).map(mvName);
-    if(out.ab==='Intimidate'&&!rest.some(function(q){return q.ab==='Intimidate'})&&t.set.o.ab!=='Intimidate')L.push('Intimidate');return L;
+    var sets=JSON.parse(R.sig),go=optOuts(t),rest=sets.filter(function(q){return go.indexOf(q.s)<0}).concat(optParts(t).map(function(q){return q.set.o})),L=[],has=function(m){return rest.some(function(q){return q.mv.indexOf(m)>-1})};
+    sets.forEach(function(q){if(go.indexOf(q.s)<0)return;OPT_TOOLS.forEach(function(m){if(q.mv.indexOf(m)>-1&&!has(m))L.push([mvName(m),q.s])});if(q.ab==='Intimidate'&&!rest.some(function(z){return z.ab==='Intimidate'}))L.push(['Intimidate',q.s])});return L;
   }
   function fsign(v){return (v>=0?'+':'−')+Math.abs(Math.round(v))}
   /* Scheda di un cambio: ruolo e piano in ogni matchup, dal worker (role e duels in advisor.js). T = { q, ids, plan, four }: gli stessi dati della scheda del matchup */
   function optT(R,t,o){
     var q=t.role&&t.role[o];if(!q||!q.top)return null;
-    var ids=R.me.filter(function(x){return x!==t.out}).concat(t.set.id),his=R.opps[o].ids,a=namer(ids),b=namer(his),F=[fourOf([q.top[0]],ids,false,q.n),fourOf([q.top[1]],his,!!R.opps[o].pick,q.n)];
+    var ids=R.me.filter(function(x){return optOuts(t).indexOf(x)<0}).concat(optIns(t)),his=R.opps[o].ids,a=namer(ids),b=namer(his),F=[fourOf([q.top[0]],ids,false,q.n),fourOf([q.top[1]],his,!!R.opps[o].pick,q.n)];
     if(!q.sim)F.forEach(function(f){f.est=true});
     return {q:q,ids:ids,four:F,plan:q.plan&&q.plan[0]&&q.plan[1]?[planIds(q.plan[0],a,b),planIds(q.plan[1],b,a)]:null,share:q.got/q.n};
   }
@@ -3227,9 +3235,9 @@ var READY=Promise.all([
   /* colpi per il KO; le mosse che abbassano Sp. Atk di 2 a ogni uso rendono 1, 1/2, 1/3… */
   function hitsFor(m,v){var s=0,n=0,drop=/^(Draco Meteor|Overheat|Leaf Storm|Psycho Boost|Fleur Cannon)$/.test(m);while(s<100&&n<20){s+=v/(drop?n+1:1);n++}return n}
   function duelWin(d){var a=hitsFor(d[1],d[2]),b=hitsFor(d[3],d[4]);return a<b||a===b&&!!d[5]}
-  function duelOf(t,o,id,his){var N=namer(his);return t.duels&&t.duels[o]?t.duels[o].filter(function(d){return N(d[0])===id})[0]:null}
+  function duelOf(t,o,id,his){var N=namer(his),L=[];optParts(t).forEach(function(q){if(q.duels&&q.duels[o])q.duels[o].forEach(function(d){if(N(d[0])===id)L.push(d)})});return L.filter(duelWin)[0]||L[0]||null}
   /* --- risultati di «Ottimizza»: quadrati come nella «Squadra», toccandone uno si apre sotto il suo piano --- */
-  function optKey(t){return t.out+'>'+t.set.id+'|'+(t.set.item||'')+'|'+t.set.o.mv.join()}
+  function optKey(t){return optParts(t).map(function(q){return q.out+'>'+q.set.id+'|'+(q.set.item||'')+'|'+q.set.o.mv.join()}).join('+')}
   function optShare(R,t){return R.opps.map(function(q,o){var r=t.role&&t.role[o];return r&&r.n?r.got/r.n:null})}
   function optTag(v){return v<.2?'out':v<.6?'some':'in'}
   var OPT_TAG={in:'Portalo',some:'A volte',out:'Non portarlo'};
@@ -3237,14 +3245,14 @@ var READY=Promise.all([
     var r=R.r,w=el('div','opt-res'),run=OPT.run&&OPT.run.tid===tid,now=JSON.stringify(team),tried=OPT.tried&&OPT.tried.tid===tid&&OPT.tried.sig===now?OPT.tried:null,old=R.sig!==now&&!tried,K=R.opps.length;
     var note=[];if(old)note.push('Il team è cambiato: questi consigli valgono per quello di prima.');if(R.ai!==AI_V||META&&R.meta!==META.updated)note.push('IA o meta cambiati: rifai la ricerca.');if(R.part&&!run)note.push('Ricerca non finita: sono solo stime.');
     if(note.length)w.appendChild(el('p','calc-note stale',note.join(' ')));
-    var tips=R.part?[]:r.tips,first=r.cands.filter(function(c){return !tips.some(function(t){return t.out===c.out&&t.set.id===c.set.id})}),all=tips.concat(first);
-    var pick=OPT.pick&&all.filter(function(t){return optKey(t)===OPT.pick})[0]||tips[0]||(R.part?first[0]:null);
+    var tips=R.part?[]:r.tips,first=r.cands.filter(function(c){return !tips.some(function(t){return optSame(t,c)})}),flat=R.part?[]:r.tried,all=tips.concat(flat,first);
+    var pick=OPT.pick&&all.filter(function(t){return optKey(t)===OPT.pick})[0]||tips[0]||(R.part?first[0]:flat[0]||null);
     /* una sola griglia: prima i cambi promossi, poi i consigli iniziali che le partite non hanno scelto; sotto il dettaglio di quello toccato */
-    var who='Partite tra due IA, solo contro '+(K>1?'i '+K+' team scelti':'il team scelto')+'.',cmp=!R.part&&r.mode==='fill'&&r.obvious?'Il confronto è con '+nameOf(r.obvious.id)+', la scelta più comune. ':'';
-    w.appendChild(el('h4','',R.part?'Consigli iniziali':tips.length?'Cambi promossi dalle partite':'Nessun cambio regge in partita'));
-    w.appendChild(el('p','calc-note',R.part?first.length?run?'Stime dai piani: ora le partite dicono se reggono.':'Stime dai piani, non provate in partita.':'Nei piani non c’è un problema chiaro da risolvere'+(run?': decidono le partite.':'.'):cmp+who+(first.length?' In grigio i consigli iniziali che le partite non hanno scelto.':'')));
-    if(all.length){var g=el('div','six-grid');all.forEach(function(t){g.appendChild(optSquare(R,t,tips.indexOf(t)<0,t===pick))});w.appendChild(g)}
-    if(pick)w.appendChild(optDetail(R,pick,tips.indexOf(pick)<0,old,tried,tid));
+    var who='Partite tra due IA, solo contro '+(K>1?'i '+K+' team scelti':'il team scelto')+'.',cmp=!R.part&&r.mode==='fill'&&r.obvious?'Il confronto è con '+(r.obvious.more?nameOf(r.obvious.id)+' e '+nameOf(r.obvious.more)+', le scelte più comuni. ':nameOf(r.obvious.id)+', la scelta più comune. '):'';
+    w.appendChild(el('h4','',R.part?'Consigli iniziali':tips.some(function(t){return t.kind!=='part'})?'Cambi promossi dalle partite':tips.length?'Cambi utili contro alcuni team':'Nessun cambio migliora il team'));
+    w.appendChild(el('p','calc-note',R.part?first.length?run?'Stime dai piani: ora le partite dicono se reggono.':'Stime dai piani, non provate in partita.':'Nei piani non c’è un problema chiaro da risolvere'+(run?': decidono le partite.':'.'):cmp+who+(flat.length||first.length?' In grigio chi non migliora e chi è rimasto fuori dalla selezione.':'')));
+    if(all.length){var g=el('div','six-grid');all.forEach(function(t){g.appendChild(optSquare(R,t,first.indexOf(t)>-1,t===pick))});w.appendChild(g)}
+    if(pick)w.appendChild(optDetail(R,pick,first.indexOf(pick)>-1,old,tried,tid));
     /* perché perdi oggi */
     var P=[];r.reads.forEach(function(q,o){q.probs.forEach(function(p){if(p.t!=='weak')P.push({s:p.sev+(100-(r.base?r.base.by[o]:r.diag.by[o]))/100,id:namer(R.opps[o].ids)(p.foe),t:optWho(R,o)+probTxt(p,optNames(R,o))})})});P.sort(function(a,b){return b.s-a.s});
     var F=r.base?r.fall:r.diag.fall;if(F){var f0=namer(R.me)(F.sp);P.splice(Math.min(1,P.length),0,{id:f0,t:nameOf(f0)+' cade entro il secondo turno in '+F.early+' sconfitte su '+F.loss+' tra quelle in cui il piano era su di lui.'})}
@@ -3253,53 +3261,63 @@ var READY=Promise.all([
   }
   /* quadrato di un cambio. init = consiglio iniziale (stima); a ricerca finita porta com'è andato nelle partite */
   function optSquare(R,t,init,on){
-    var s=S(t.set.id),c=el('button','pk opt-sq'+(init&&!R.part?' lost':'')),nw=nameOf(t.set.id),set=otsSet(t.set.o,SETS||{})||{s:t.set.id,item:t.set.item},bd=el('div','bd'),kind=init?'est':t.kind;c.type='button';c.setAttribute('aria-pressed',String(on));
+    var s=S(t.set.id),c=el('button','pk opt-sq'+(init&&!R.part||t.kind==='no'?' lost':'')+(t.more?' two':'')),nw=optNm(t),set=otsSet(t.set.o,SETS||{})||{s:t.set.id,item:t.set.item},bd=el('div','bd'),kind=init?'est':t.kind;c.type='button';c.setAttribute('aria-pressed',String(on));
     c.onclick=function(){OPT.pick=optKey(t);OPT.opp=null;drawOpt()};
-    c.append(el('h3','',title(s)),pkArt(set,s));
+    var art=pkArt(set,s);
+    if(t.more){var s2=S(t.more.set.id),set2=otsSet(t.more.set.o,SETS||{})||{s:s2.id,item:t.more.set.item},a2=pkArt(set2,s2),pr=el('div','opt-two');pr.append(art,a2);art=pr}
+    c.append(el('h3','',optParts(t).map(function(q){return title(S(q.set.id))}).join(' + ')),art);
     var hero=el('div','opt-hero'),sh=optShare(R,t),known=sh.filter(function(v){return v!=null}),use=known.filter(function(v){return v>=.2}).length,sub='';
-    var f=init&&!R.part&&R.r.tried.filter(function(q){return q.out===t.out&&q.set.id===t.set.id&&q.wr!=null})[0];
+    var up=(t.byOpp||[]).filter(function(q){return q.up}).length,done=!init&&!!t.byOpp;
     if(kind==='ok'||kind==='maybe'){hero.append(el('b','',Math.round(t.wr)+'%'),el('span','opt-k k-'+kind,kind==='ok'?'Promettente':'Segnale debole'));sub='vittorie, prima '+Math.round(t.base)+'%'}
     else if(kind==='obvious'){hero.append(el('b','',R.r.base?Math.round(R.r.base.wr)+'%':'–'),el('span','opt-k','La più comune'));sub='vittorie con lui'}
-    else if(f){hero.append(el('b','',Math.round(f.wr)+'%'),el('span','opt-k','Consiglio iniziale'));sub='vittorie, prima '+Math.round(f.base)+'%: non migliora'}
-    else{hero.append(el('b','',use+' su '+known.length),el('span','opt-k',R.part?'Stima':'Consiglio iniziale'));sub='matchup in cui portarlo'}
+    else if(kind==='part'){hero.append(el('b','',up+' su '+R.opps.length),el('span','opt-k k-part','Utile in '+up));sub='matchup che migliora; in tutto '+Math.round(t.wr)+'%, prima '+Math.round(t.base)+'%'}
+    else if(kind==='no'){hero.append(el('b','',Math.round(t.wr)+'%'),el('span','opt-k','Non migliora'));sub='vittorie, prima '+Math.round(t.base)+'%'}
+    else{hero.append(el('b','',use+' su '+known.length),el('span','opt-k',R.part?'Stima':'Consiglio iniziale'));sub=t.more?'matchup in cui portarne almeno uno':'matchup in cui portarlo'}
     bd.append(hero,el('div','opt-sub',sub));
-    if(kind==='ok'||kind==='maybe'||f){var q=f||t,tr=el('div','opt-bar'),a=el('i','now'),z=el('i','was');a.style.width=q.wr+'%';z.style.left=q.base+'%';tr.append(a,z);tr.setAttribute('aria-hidden','true');bd.appendChild(tr)}
-    if(init&&!R.part&&!f&&t.sel)bd.appendChild(el('div','opt-sub','Fuori in selezione: '+Math.round(t.sel.wr)+'% in '+t.sel.n+' partite Fast-Sim'));
-    if(t.out){var o=el('div','opt-out');o.append(el('span','','al posto di'),sprById(t.out,''),el('b','',title(S(t.out))));bd.appendChild(o)}else bd.appendChild(el('div','opt-out','nel posto libero'));
-    if(known.length>1){var ul=el('ul','opt-use');sh.forEach(function(v,i){if(v==null)return;var li=el('li','u-'+optTag(v));li.append(el('span','',optName(R,i)),el('small','',OPT_TAG[optTag(v)]));ul.appendChild(li)});bd.appendChild(ul)}
-    c.appendChild(bd);c.setAttribute('aria-label',nw+(t.out?' al posto di '+nameOf(t.out):'')+': '+[].map.call(hero.children,function(x){return x.textContent}).join(', ')+', '+sub+'. Apri il piano');
+    if(t.road){var rd=el('div','opt-road');rd.append(ficon('st'),el('span','','Piano nuovo: '+roadTxt(t)));bd.insertBefore(rd,bd.firstChild.nextSibling.nextSibling)}
+    if(done){var q=t,tr=el('div','opt-bar'),a=el('i','now'),z=el('i','was');a.style.width=q.wr+'%';z.style.left=q.base+'%';tr.append(a,z);tr.setAttribute('aria-hidden','true');bd.appendChild(tr)}
+    if(init&&!R.part&&t.sel)bd.appendChild(el('div','opt-sub','Fuori in selezione: '+Math.round(t.sel.wr)+'% in '+t.sel.n+' partite Fast-Sim'));
+    var go=optOuts(t);
+    if(go.length){var o=el('div','opt-out');o.appendChild(el('span','','al posto di'));go.forEach(function(id){o.append(sprById(id,''),el('b','',title(S(id))))});bd.appendChild(o)}else bd.appendChild(el('div','opt-out',t.more?'nei due posti liberi':'nel posto libero'));
+    if(known.length>1){var ul=el('ul','opt-use');sh.forEach(function(v,i){if(v==null)return;var b=done&&t.byOpp.filter(function(z){return z.o===i})[0],k=optTag(v),li=el('li','u-'+(b?b.up?'in':b.wr-b.base<=-8?'some':'out':k));
+      li.append(el('span','',optName(R,i)),el('small','',b?Math.round(b.base)+' → '+Math.round(b.wr)+'%':OPT_TAG[k]));if(b)li.title=b.n+' partite · '+OPT_TAG[k];ul.appendChild(li)});bd.appendChild(ul)}
+    c.appendChild(bd);c.setAttribute('aria-label',nw+(go.length?' al posto di '+andList(go.map(nameOf)):'')+': '+[].map.call(hero.children,function(x){return x.textContent}).join(', ')+', '+sub+'. Apri il piano');
     return c;
   }
   /* motivi e rischi: {id (sprite), bad, t (titolo), s (sotto)}, uno per tessera */
   function optFacts(R,t,TT){
-    var id0=t.set.id,K=R.opps.length,vs=function(o){return K>1?'vs '+optName(R,o):''},j=function(a){return a.filter(Boolean).join(' · ')},out=[],bad=[],seen={},on=function(o){return !TT[o]||TT[o].share>=.2};
+    var id0=t.set.id,ins=optIns(t),two=ins.length>1,K=R.opps.length,vs=function(o){return K>1?'vs '+optName(R,o):''},j=function(a){return a.filter(Boolean).join(' · ')},out=[],bad=[],seen={},on=function(o){return !TT[o]||TT[o].share>=.2};
     var hit=function(d){return d[1]+' '+Math.min(d[2],100)+'%'};
+    if(t.road)out.push({w:-2,id:(optParts(t).filter(function(q){return optSets(q.set.o,t.road)})[0]||t).set.id,t:'Piano nuovo: '+roadTxt(t),s:'oggi nessuno dei tuoi lo può dare'});
+    if(t.core)out.push({w:-1,id:two?t.more.set.id:t.core.with,t:two?'Core dei top team':'Core con '+nameOf(t.core.with),s:'insieme in '+t.core.n+' top team'});
     t.fixes.forEach(function(p){var id=namer(R.opps[p.o].ids)(p.foe),d=p.t==='cond'?null:duelOf(t,p.o,id,R.opps[p.o].ids);seen[p.o+id]=1;
       out.push({w:on(p.o)?0:3,id:id,t:p.t==='closer'?'Batte chi chiude per lui':p.t==='open'?'Toglie chi ferma il tuo piano':'Ferma '+condName(p.cond),s:j([d&&hit(d),p.how&&'con '+PSPD[p.how],vs(p.o)])})});
-    var fin=TT.map(function(T,o){return T&&T.share>=.2&&T.plan&&T.plan[0].a.p===id0?o:-1}).filter(function(o){return o>-1});
-    if(fin.length)out.push({w:.5,id:id0,t:'Nuovo modo di chiudere',s:K>1?'vs '+andList(fin.map(function(o){return optName(R,o)})):'è il centro del nuovo piano'});
+    var fin=TT.map(function(T,o){return T&&T.share>=.2&&T.plan&&ins.indexOf(T.plan[0].a.p)>-1?o:-1}).filter(function(o){return o>-1});
+    if(fin.length)out.push({w:.5,id:TT[fin[0]].plan[0].a.p,t:'Nuovo modo di chiudere',s:K>1?'vs '+andList(fin.map(function(o){return optName(R,o)})):'è il centro del nuovo piano'});
     /* ciò che mette in campo per gli altri, una volta sola */
-    var gives={};TT.forEach(function(T,o){if(!T||T.share<.2||!T.plan)return;var x=T.plan[0].a;if(x.speed&&x.setter===id0)(gives[PSPD[x.speed]]=gives[PSPD[x.speed]]||[]).push(o);if(x.weather&&x.wx===id0&&!x.veil)(gives[cap1(PWX[x.weather]||x.weather)]=gives[cap1(PWX[x.weather]||x.weather)]||[]).push(o);if(x.obs.some(function(q){return q.cover.indexOf(id0)>-1}))(gives['Copre '+pnm(x,x.p)]=gives['Copre '+pnm(x,x.p)]||[]).push(o)});
+    var gives={};TT.forEach(function(T,o){if(!T||T.share<.2||!T.plan)return;var x=T.plan[0].a;if(x.speed&&ins.indexOf(x.setter)>-1)(gives[PSPD[x.speed]]=gives[PSPD[x.speed]]||[]).push(o);if(x.weather&&ins.indexOf(x.wx)>-1&&!x.veil)(gives[cap1(PWX[x.weather]||x.weather)]=gives[cap1(PWX[x.weather]||x.weather)]||[]).push(o);if(x.obs.some(function(q){return q.cover.some(function(z){return ins.indexOf(z)>-1})}))(gives['Copre '+pnm(x,x.p)]=gives['Copre '+pnm(x,x.p)]||[]).push(o)});
     Object.keys(gives).forEach(function(k){out.push({w:1,id:id0,t:/^Copre/.test(k)?k:'Porta '+k.replace(/^(Il|La) /,function(m){return m.toLowerCase()}),s:K>1?'vs '+andList(gives[k].map(function(o){return optName(R,o)})):'serve al nuovo piano'})});
-    if(t.duels)R.opps.forEach(function(q,o){
-      if(!on(o))return;var ans=R.r.reads[o].ans||{},id=namer(q.ids),me=namer(R.me),om=TT[o]?TT[o].four[1].lead.concat(TT[o].four[1].back):q.ids;
-      t.duels[o].forEach(function(d,i){
-        var e=id(d[0]),k=Object.keys(ans).filter(function(f){return id(f)===e})[0],by=k?ans[k].map(function(x){return me(x[0])}).filter(function(x){return x!==t.out}):null,was=t.old&&duelWin(t.old[o][i]);
-        if(duelWin(d)){if(seen[o+e])return;
-          if(by&&!by.length)out.push({w:.7,id:e,t:'Unica risposta a '+nameOf(e),s:j([hit(d),vs(o)])});
-          else if(by&&by.length===1)out.push({w:1.5,id:e,t:'Seconda risposta a '+nameOf(e),s:j([hit(d),'oggi solo '+nameOf(by[0]),vs(o)])});
-          else if(t.old&&!was)out.push({w:2,id:e,t:'Batte '+nameOf(e),s:j([hit(d),nameOf(t.out)+' no',vs(o)])});
-        }else if(om.indexOf(e)>-1&&d[4]>=50)bad.push({w:1,id:e,t:'Soffre '+nameOf(e),s:j([d[3]+' '+Math.min(d[4],100)+'%',vs(o)])});
-        else if(was)bad.push({w:2,id:e,t:'Non batte '+nameOf(e),s:j([nameOf(t.out)+' sì',vs(o)])});
-      })});
-    var F=R.r.base?R.r.fall:R.r.diag.fall;if(t.way==='guard'&&F&&baseId(namer(R.me)(F.sp))!==baseId(t.out||''))out.push({w:1.2,id:namer(R.me)(F.sp),t:'Copre '+nameOf(namer(R.me)(F.sp)),s:'che cade presto'});
-    if(t.way==='mate'&&t.seen>=5)out.push({w:1.2,id:id0,t:'Va d’accordo col team',s:'con almeno 2 dei tuoi in '+t.seen+' top team'});
+    optParts(t).forEach(function(P){if(P.duels)R.opps.forEach(function(q,o){
+      if(!on(o))return;var tn=two?nameOf(P.set.id):'',ans=R.r.reads[o].ans||{},id=namer(q.ids),me=namer(R.me),om=TT[o]?TT[o].four[1].lead.concat(TT[o].four[1].back):q.ids;
+      P.duels[o].forEach(function(d,i){
+        var e=id(d[0]),k=Object.keys(ans).filter(function(f){return id(f)===e})[0],by=k?ans[k].map(function(x){return me(x[0])}).filter(function(x){return optOuts(t).indexOf(x)<0}):null,was=P.old&&duelWin(P.old[o][i])&&!optParts(t).some(function(z){return z!==P&&z.duels&&duelWin(z.duels[o][i])});
+        if(duelWin(d)){if(seen[o+e])return;if(two)seen[o+e]=1;
+          if(by&&!by.length)out.push({w:.7,id:e,t:'Unica risposta a '+nameOf(e),s:j([tn,hit(d),vs(o)])});
+          else if(by&&by.length===1)out.push({w:1.5,id:e,t:'Seconda risposta a '+nameOf(e),s:j([tn,hit(d),'oggi solo '+nameOf(by[0]),vs(o)])});
+          else if(P.old&&!was)out.push({w:2,id:e,t:'Batte '+nameOf(e),s:j([tn,hit(d),nameOf(P.out)+' no',vs(o)])});
+        }else if(om.indexOf(e)>-1&&d[4]>=50)bad.push({w:1,id:e,t:'Soffre '+nameOf(e),s:j([tn,d[3]+' '+Math.min(d[4],100)+'%',vs(o)])});
+        else if(was)bad.push({w:2,id:e,t:'Non batte '+nameOf(e),s:j([nameOf(P.out)+' sì',vs(o)])});
+      })})});
+    var F=R.r.base?R.r.fall:R.r.diag.fall;if(t.way==='guard'&&F&&optOuts(t).map(baseId).indexOf(baseId(namer(R.me)(F.sp)))<0)out.push({w:1.2,id:namer(R.me)(F.sp),t:'Copre '+nameOf(namer(R.me)(F.sp)),s:'che cade presto'});
+    if(t.way==='mate'&&t.seen>=5&&!t.core)out.push({w:1.2,id:id0,t:'Va d’accordo col team',s:'con almeno 2 dei tuoi in '+t.seen+' top team'});
     if(!TT.some(function(T){return !T||T.share>=.2}))bad.push({w:0,id:id0,t:'L’IA non lo porta quasi mai',s:R.part?'stima debole':'il guadagno può essere un caso'});
     else if(!out.length&&t.kind!=='obvious')out.push({w:0,id:id0,t:'Nessun motivo chiaro dai piani',s:R.part?'decidono le partite':'lo dicono le partite'});
-    optLost(R,t).forEach(function(m){bad.push({w:0,id:t.out,t:'Perdi '+m,s:'lo aveva '+nameOf(t.out)})});
+    optLost(R,t).forEach(function(m){bad.push({w:0,id:m[1],t:'Perdi '+m[0],s:'lo aveva '+nameOf(m[1])})});
     t.adds.forEach(function(p){var id=namer(R.opps[p.o].ids)(p.foe);bad.push({w:.5,id:id,t:p.t==='closer'?nameOf(id)+' chiude più facilmente':p.t==='open'?'Resta scoperto '+nameOf(id):'Subisci '+condName(p.cond),s:vs(p.o)||'nei nuovi piani'})});
     var by=function(a,b){return a.w-b.w};return [out.sort(by),bad.sort(by)];
   }
+  /* il set può dare una di queste condizioni (Tailwind, Trick Room, meteo)? */
+  function optSets(o,L){var ab={Drizzle:'raindance',Drought:'sunnyday','Sand Stream':'sandstorm','Snow Warning':'snowscape'},A=[o.ab].concat(S(o.id).abs);return L.some(function(c){return o.mv.indexOf(c)>-1||A.some(function(a){return ab[a]===c})})}
   function optTiles(L,cls){
     var w=el('div','opt-tl'),mk=function(f){var d=el('div','opt-tile '+cls),x=el('div');x.append(el('b','',f.t),el('span','',f.s));d.append(sprById(f.id,''),x);return d},g=el('div','opt-tiles');
     L.slice(0,4).forEach(function(f){g.appendChild(mk(f))});w.appendChild(g);
@@ -3308,17 +3326,17 @@ var READY=Promise.all([
   }
   /* dettaglio del quadrato scelto, come l'editor sotto la «Squadra» */
   function optDetail(R,t,init,old,tried,tid){
-    var c=el('div','ed opt-d'),nw=nameOf(t.set.id),hd=el('div','opt-dh'),pics=el('div','opt-swap'),tt=el('div','opt-dt'),kind=init?'est':t.kind,TT=R.opps.map(function(q,o){return optT(R,t,o)});
-    if(t.out){var g=sprById(t.out,'');g.className+=' gone';pics.append(g,ficon('to'))}pics.appendChild(sprById(t.set.id,''));
-    tt.appendChild(el('h4','',t.out?nw+' al posto di '+nameOf(t.out):'Aggiungi '+nw));
-    if(kind==='ok'||kind==='maybe')tt.appendChild(el('p','calc-note',fsign(t.diff)+' punti, tra '+fsign(t.lo)+' e '+fsign(t.hi)+' · '+t.n+' partite Deep-Sim per versione'));
+    var c=el('div','ed opt-d'),nw=optNm(t),go=optOuts(t),ins=optIns(t),hd=el('div','opt-dh'),pics=el('div','opt-swap'),tt=el('div','opt-dt'),kind=init?'est':t.kind,TT=R.opps.map(function(q,o){return optT(R,t,o)});
+    go.forEach(function(id){var g=sprById(id,'');g.className+=' gone';pics.appendChild(g)});if(go.length)pics.appendChild(ficon('to'));ins.forEach(function(id){pics.appendChild(sprById(id,''))});
+    tt.appendChild(el('h4','',go.length?nw+' al posto di '+andList(go.map(nameOf)):'Aggiungi '+nw));
+    if(kind!=='obvious'&&!init)tt.appendChild(el('p','calc-note',fsign(t.diff)+' punti, tra '+fsign(t.lo)+' e '+fsign(t.hi)+' · '+t.n+' partite Deep-Sim per versione'));
     else if(kind==='obvious')tt.appendChild(el('p','calc-note','Nessun’altra aggiunta ha fatto meglio.'));
-    else tt.appendChild(el('p','calc-note',R.part?'Stima dai piani, senza partite.':'Consiglio iniziale: stima dai piani, non promossa dalle partite.'));
-    var one=otsSet(t.set.o,SETS||{}),b=el('button','btn'),key=optKey(t);if(one){delete one._g;delete one._o}b.type='button';
+    else tt.appendChild(el('p','calc-note',R.part?'Stima dai piani, senza partite.':'Consiglio iniziale: stima dai piani, non arrivata alla verifica.'));
+    var news=optParts(t).map(function(q){var x=otsSet(q.set.o,SETS||{});if(x){delete x._g;delete x._o}return x}),one=news.every(Boolean),b=el('button','btn'),key=optKey(t);b.type='button';
     if(tried&&tried.key===key){b.textContent='Annulla la prova';b.onclick=function(){team.splice.apply(team,[0,team.length].concat(clone(tried.before)));OPT.tried=null;sel=-1;renderTeam();drawOpt()};
       tt.appendChild(el('span','st-msg',JSON.stringify((savedTeam(tid)||{}).sets)===JSON.stringify(team)?'È nel team, salvato.':'È nel team, non ancora salvato: lo trovi in «Squadra».'))}
-    else{b.className='btn pri';b.textContent='Prova nel team';b.disabled=old||!!tried||!one;b.title='Lo mette nell’editor senza salvare';
-      b.onclick=function(){var before=clone(team),k=t.out?team.map(function(q){return q.s}).indexOf(t.out):team.length;if(k<0||!one)return;team.splice(k,1,clone(one));OPT.tried={tid:teams[active].id,key:key,before:before,sig:JSON.stringify(team)};sel=-1;renderTeam();drawOpt()}}
+    else{b.className='btn pri';b.textContent='Prova nel team';b.disabled=old||!!tried||!one;b.title='Mette il cambio nell’editor senza salvare';
+      b.onclick=function(){var before=clone(team),at=optParts(t).map(function(q){return q.out?team.map(function(z){return z.s}).indexOf(q.out):-2});if(at.indexOf(-1)>-1||!one)return;at.forEach(function(k,i){if(k<0)team.push(clone(news[i]));else team.splice(k,1,clone(news[i]))});OPT.tried={tid:teams[active].id,key:key,before:before,sig:JSON.stringify(team)};sel=-1;renderTeam();drawOpt()}}
     hd.append(pics,tt,b);c.appendChild(hd);
     var f=optFacts(R,t,TT);
     if(f[0].length){c.appendChild(el('h5','','Perché '+nw));c.appendChild(optTiles(f[0],'good'))}
@@ -3331,15 +3349,15 @@ var READY=Promise.all([
       c.appendChild(pane);/* si parte da un matchup in cui serve */
       var st=TT.findIndex(function(T){return T&&T.share>=.2});show(OPT.opp!=null&&TT[OPT.opp]?OPT.opp:st>-1?st:TT.findIndex(Boolean));
     }
-    if(one){var det=el('details','info'),dd=el('div','pk opt-set');dd.appendChild(pkBody(one,S(one.s)));det.append(el('summary','','Set di '+nw),dd);c.appendChild(det)}
+    if(one)news.forEach(function(q,i){var det=el('details','info'),dd=el('div','pk opt-set');dd.appendChild(pkBody(q,S(q.s)));det.append(el('summary','','Set di '+nameOf(ins[i])),dd);c.appendChild(det)});
     return c;
   }
   /* piano in un matchup: diagramma con gli stessi nodi delle flowchart, poi le partite vere (se la ricerca le ha) e il piano scritto */
   function optPlan(R,t,o,T){
     var w=el('div','opt-pl'),k=optTag(T.share),by=t.byOpp&&t.byOpp.filter(function(q){return q.o===o})[0];
-    w.appendChild(el('p','calc-note','L’IA lo porta '+(T.q.sim?'nel '+pctOf(T.q.got,T.q.n)+'% delle '+T.q.n+' partite':'in '+T.q.got+' scelte su '+T.q.n)+(T.q.sim?'':' (stima)')+'.'));
-    if(k==='out'){var n=fnode('','Qui '+nameOf(t.set.id)+' resta fuori');n.append(el('span','fs',T.q.sim&&by&&by.wr>=50?'Bastano questi quattro.':'L’IA preferisce questi quattro.'),drawFour(T.four[0],0));
-      if(by&&t.out&&by.base-by.wr>140/Math.sqrt(by.n))n.appendChild(el('span','fs opt-no','Senza '+nameOf(t.out)+' questo matchup scende.'));w.appendChild(n)}
+    w.appendChild(el('p','calc-note',(t.more?'L’IA ne porta almeno uno ':'L’IA lo porta ')+(T.q.sim?'nel '+pctOf(T.q.got,T.q.n)+'% delle '+T.q.n+' partite':'in '+T.q.got+' scelte su '+T.q.n)+(t.more?', tutti e due '+(T.q.sim?'nel '+pctOf(T.q.all,T.q.n)+'%':'in '+T.q.all):'')+(T.q.sim?'':' (stima)')+'.'));
+    if(k==='out'){var n=fnode('','Qui '+optNm(t)+(t.more?' restano fuori':' resta fuori'));n.append(el('span','fs',T.q.sim&&by&&by.wr>=50?'Bastano questi quattro.':'L’IA preferisce questi quattro.'),drawFour(T.four[0],0));
+      if(by&&t.out&&by.base-by.wr>140/Math.sqrt(by.n))n.appendChild(el('span','fs opt-no','Senza '+andList(optOuts(t).map(nameOf))+' questo matchup scende.'));w.appendChild(n)}
     else if(T.plan)w.appendChild(optFlow(R,t,o,T));
     else w.appendChild(drawFour(T.four[0],0));
     var fl=t.flows&&t.flows[o];
@@ -3349,12 +3367,12 @@ var READY=Promise.all([
     return w;
   }
   function optFlow(R,t,o,T){
-    var id0=t.set.id,P=T.plan,x=P[0].a,F=T.four,om=F[1].lead.concat(F[1].back),ch=el('div','fchart fwin opt-flow'),was=R.r.reads[o].me&&namer(R.me)(R.r.reads[o].me.p),moved=was&&baseId(was)!==baseId(x.p);
+    var ins=optIns(t),P=T.plan,x=P[0].a,F=T.four,om=F[1].lead.concat(F[1].back),ch=el('div','fchart fwin opt-flow'),was=R.r.reads[o].me&&namer(R.me)(R.r.reads[o].me.p),moved=was&&baseId(was)!==baseId(x.p);
     var form=function(s,id){var y=P[s].a;return isMegaId(id)&&y.mega!==id?baseId(id):id};
     /* riga di un Pokémon: sprite, nome e cosa fa nel piano, con le icone delle flowchart */
     function mon(s,id,acts){
       var r=el('div','fact'),sp=el('span','fsp'),tx=el('span','ft'),nm=el('b','',nameOf(form(s,id)));sp.appendChild(sprById(form(s,id),''));
-      if(!s&&id===id0){nm.appendChild(el('span','opt-new','Nuovo'));r.className+=' isnew'}tx.appendChild(nm);
+      if(!s&&ins.indexOf(id)>-1){nm.appendChild(el('span','opt-new','Nuovo'));r.className+=' isnew'}tx.appendChild(nm);
       acts.forEach(function(a){var m=el('span','fmv');m.append(ficon(a[0]),el('span','fmn',a[1]));if(a[2]){var g=el('span','ftg');g.appendChild(ficon('to'));a[2].forEach(function(e){g.appendChild(sprById(form(1-s,e),nameOf(e)))});m.appendChild(g)}tx.appendChild(m)});
       r.append(sp,tx);return r;
     }
@@ -3370,7 +3388,7 @@ var READY=Promise.all([
     var obs=x.obs.filter(function(q){return om.indexOf(q.foe)>-1});
     if(obs.length){var n=fnode(obs.every(function(q){return q.by.length||q.both})?'good':'bad','Ostacoli da togliere'),l=el('div','opt-obs');
       obs.slice(0,4).forEach(function(q){var by=q.by.length?q.by.slice(0,2):q.both||[],r=el('div','opt-ob'),a=el('span','fsp'),tx=el('span','ft'),e=el('span','fsp foe');by.forEach(function(id){a.appendChild(sprById(form(0,id),''))});e.appendChild(sprById(form(1,q.foe),''));
-        tx.append(el('b','',by.length?by.map(pnm.bind(null,x)).join(q.by.length?' o ':' + '):'Nessuno dei 4'),el('span','',(by.length?'toglie ':'non toglie ').replace('toglie',q.both&&!q.by.length?'tolgono insieme':'toglie')+pfoe(P[0],q.foe,0,F[1])));if(!by.length)r.className+=' none';if(by.indexOf(id0)>-1)r.className+=' isnew';
+        tx.append(el('b','',by.length?by.map(pnm.bind(null,x)).join(q.by.length?' o ':' + '):'Nessuno dei 4'),el('span','',(by.length?'toglie ':'non toglie ').replace('toglie',q.both&&!q.by.length?'tolgono insieme':'toglie')+pfoe(P[0],q.foe,0,F[1])));if(!by.length)r.className+=' none';if(by.some(function(z){return ins.indexOf(z)>-1}))r.className+=' isnew';
         r.append(a,ficon('to'),e,tx);l.appendChild(r)});n.appendChild(l);ch.appendChild(fstep(n))}
     var hits=x.fin.hits.map(function(h){return [h[0],h[1].filter(function(e){return om.indexOf(e)>-1})]}).filter(function(h){return h[1].length}),done={},acts=[];
     hits.forEach(function(h){var l=h[1].filter(function(e){return !done[e]});l.forEach(function(e){done[e]=1});if(l.length)acts.push(['hit',h[0],l])});

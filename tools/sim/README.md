@@ -634,25 +634,37 @@ media                                     62%      74%   (17 posizioni, 20 prove
 
 
 ## «Ottimizza»: quale cambio di Pokémon aiuta (24/12/2026)
-Linguetta «Ottimizzazione»: da 1 a 5 team scelti tra i matchup salvati e gli ultimi risultati di «Top 20» e «Tutti i team del meta» (`localStorage` `vgc-meta-sim`: solo chiave del team, % e partite, gli ultimi 5 team), un cambio (team da 6) o un'aggiunta (4-5 Pokémon). Codice in `advisor.js` (globale `VGCAdvisor`),
+Linguetta «Ottimizzazione»: da 1 a 5 team scelti tra i matchup salvati e gli ultimi risultati di «Top 20» e «Tutti i team del meta» (`localStorage` `vgc-meta-sim`: solo chiave del team, % e partite, gli ultimi 5 team), uno o due cambi (team da 6), un'aggiunta (5 Pokémon) o una coppia (4 Pokémon). Codice in `advisor.js` (globale `VGCAdvisor`),
 che non cambia `ai.js` né `runner.js`: le letture (`handle`) girano nel worker col messaggio `{type:'adv', key, job}`, il percorso (`search`) nella pagina o in Node.
 
 | Fase | Cosa fa | Partite |
 |---|---|---|
 | 1 | `gamePlans` dei due lati contro ogni avversario: i problemi del team | - |
 | 2 | dove si perde, e se il Pokémon del piano cade presto | 200 Fast-Sim |
-| 3 | 16 cambi dai set dei top team, mostrati subito come **stime** | - |
-| 4 | selezione: 16 × 40, 8 × 60, 4 × 120 | 1.600 Fast-Sim |
-| 5 | team attuale e 2 finalisti di specie diverse, seed mai usati prima | 3 × 250 (400, 800) Deep-Sim |
+| 3 | 16 cambi dai set dei top team (12 e fino a 10 coppie, se ci sono due posti liberi o sbloccati), mostrati subito come **stime** | - |
+| 4 | selezione: 16 (o 22) × 40, 8 × 60, 5 × 120 | 1.720-1.960 Fast-Sim |
+| 5 | team attuale e 3 finalisti di specie diverse, seed mai usati prima | 4 × 250 (400, 800) Deep-Sim |
+
+**Le partite si dividono tra gli avversari**: 250 per versione sono 125 contro ciascuno con 2 team, 84 con 3, 50 con 5. Il totale quindi non cambia (a parte l'arrotondamento) e la durata nemmeno: con più
+team si allarga il margine di ogni matchup. La pagina lo scrive nel menu «Verifica».
 
 - **Problemi**: `closer` (il loro Pokémon del piano che nessuno dei miei, o uno solo, batte da solo), `open` (un avversario che il mio piano non toglie), `cond`
   (Tailwind, Trick Room o meteo che non so fermare), `fall` (dalle partite). `weak` (piano più debole) si legge ma non conta.
+- **Coppie** (`more`: il secondo cambio, 25/12/2026): `cores` prende dai top team le coppie di specie che il giocatore non ha, viste insieme in almeno 5 team e con lift log2 ≥ 0,7
+  (Archaludon + Pelipper, Camerupt + Farigiraf), con i set visti negli stessi team. Le prime per lift e scontri diretti passano dalla lettura dei piani al posto delle coppie di posti sbloccati. Se ne provano 10 in partita perché le stime sbagliano: la migliore di una ricerca vera era fuori dalle prime 6.
+- **Core con uno solo dei miei** (`coreWith`): Froslass con Heatran entra tra i candidati `mate` anche se non gioca con altri due del team.
+- **Piano nuovo** (`alt`, `gain`, `road`): `readTeam` tiene il miglior piano che poggia sui nuovi (chi chiude, chi mette Tailwind, Trick Room o meteo). `road` = condizioni usate da quel piano che prima nessuno dei
+  miei poteva dare. Non serve che sia migliore del piano di oggi: è un'altra strada, e ha posti riservati nella selezione.
+- **Chi passa la selezione** (`goOn`): a turno la media migliore, il `reach` migliore (i guadagni contano interi, le perdite a metà, così passa anche chi risolve un matchup solo) e il tipo che manca (singolo o
+  coppia). Prima contava solo la media sugli avversari e i finalisti erano 2.
+- **Filtro del piano avversario**: un cambio si scarta solo se il loro piano migliora contro più di metà degli avversari (prima bastava la media).
 - **Tipi di cambio** (`way`), con i posti dati a turno: `beat` batte il problema, `cond` toglie la condizione, `guard` protegge chi cade, `mate` sinergia nei top team, `solid` regge gli scontri diretti.
 - **Un problema è «tolto» solo per merito del nuovo Pokémon**: lo batte da solo o ferma quella condizione (`ans`, `stop`). Se il piano avversario passa semplicemente a un altro
   Pokémon non conta; allo stesso modo è «creato» solo se le risposte a quel Pokémon diminuiscono.
 - **Il punteggio serve a scegliere cosa provare, non a prevedere il risultato**: la classifica la fanno solo le partite.
-- **Verdetto** (nel codice `ok` / `maybe`; a schermo «Promettente» / «Segnale debole», vedi la prova del guasto) sulla differenza col team attuale: «confermato» se il limite basso dell'intervallo (z = 2,24, due finalisti) è sopra zero; «promettente» da +3 punti e 1,3 errori
-  standard; altrimenti il cambio non si mostra. Team da riempire: il confronto è con la «scelta ovvia» (il compagno più comune nei top team).
+- **Verdetto** (nel codice `ok` / `maybe`; a schermo «Promettente» / «Segnale debole», vedi la prova del guasto) sulla differenza col team attuale: «confermato» se il limite basso dell'intervallo (z = 2,39, tre finalisti) è sopra zero; «promettente» da +3 punti e 1,5 errori
+  standard; `part` («Utile in N») se in totale non perde più di 3 punti e contro almeno un avversario guadagna almeno 8 punti e 2 errori standard. Gli altri finalisti si vedono lo stesso, in grigio, come «Non migliora»,
+  con le percentuali di ogni matchup. Team da riempire: il confronto è con la «scelta ovvia» (il compagno più comune nei top team).
 - **Un matchup resta sullo stesso worker** (`queue`): l'IA prepara ogni coppia una volta per worker, circa un secondo.
 - **Si portano 4 Pokémon su 6** (`bars`, `worth`): in un matchup dove il nuovo Pokémon va male vale quanto il quarto dei compagni, non meno, perché resta in panchina. Così chi risolve
   2 matchup su 3 non viene scartato per il terzo.
@@ -668,7 +680,12 @@ che non cambia `ai.js` né `runner.js`: le letture (`handle`) girano nel worker 
 
 **Prove** (`tools/sim/bench/`): `node --test tools/sim/bench/advisor.test.cjs` (regole, con partite finte); `advisor.cjs` per un team vero, `--full` con le partite,
 `--null N` e `--bad N` per le due prove del metodo.
-- **Falsi miglioramenti** (`--null`, un team contro sé stesso, 2.400 partite Fast-Sim e 4.000 ricerche estratte): «confermato» per caso nel 2,7% con 250 partite, 2,6% con 400,
+- **Con 3 finalisti** (25/12/2026, `--null`, top team 8, 250 partite, 4.000 ricerche estratte, contro 2 e 3 avversari): «confermato» per caso 2,3% e 2,2%, «promettente» 12,8% e 12,7% (con la vecchia
+  soglia di 1,3 errori standard era 19%), «utile in» 4,4% e 8,3%; margine ±9,7. Partite Fast-Sim.
+- **Una ricerca vera** (25/12/2026, un team dell'utente con 2 posti sbloccati, 2 avversari): il codice di prima diceva che nessun cambio regge; ora Mega Charizard Y + Whimsicott porta il team dal 42% al 70%
+  (+28, tra +19 e +37, 250 partite Deep-Sim per versione) e Regidrago esce come «Utile in 1».
+  Nella pagina, stesso team contro 3 avversari: 839 s con 3 finalisti (prima 2), Torkoal 60% contro 50% «Promettente», Charizard Y + Venusaur 58% «Segnale debole», Regidrago «Utile in 1» (252 partite per versione).
+- **Falsi miglioramenti con 2 finalisti** (`--null`, un team contro sé stesso, 2.400 partite Fast-Sim e 4.000 ricerche estratte): «confermato» per caso nel 2,7% con 250 partite, 2,6% con 400,
   1,9% con 800; «promettente» per caso circa 14%. Margini ±8,9, ±7,1 e ±5,0 punti.
 - **Guasto** (`--bad`): un Pokémon non Mega di un top team sostituito con uno legale ma inadatto (Watchog, Ariados…), contro 5 avversari. Richiesti 7 su 10, **non superata**
   (24/12/2026, top team 21-30, 250 partite Deep-Sim): in 1 caso su 10 il cambio oltre il margine toglie il Pokémon guasto, in 4 almeno con un segnale debole. In 6 su 10 c'è un cambio
