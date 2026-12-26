@@ -82,6 +82,10 @@ test('who leaves is decided by the games of the team without each one, not by th
   assert.deepEqual([...new Set(r.cands.map(c => c.out))].sort(), ['c', 'd', 'e']); assert.equal(r.without.length, 6);
   const l = await A.search(input(6, 2, { locked: [4] }), fake({ c: -0.1, d: -0.12, e: -0.15 })); assert.ok(l.cands.every(c => c.out !== 'e')); assert.equal(l.without.length, 5);
 });
+test('a card can name what gives a role', () => {
+  assert.deepEqual(A.roleBy('guard', ['closecombat', 'wideguard'], ['scrappy'], ''), ['mv', 'wideguard']); assert.deepEqual(A.roleBy('guard', ['fakeout'], ['intimidate'], ''), ['ab', 'intimidate']);
+  assert.deepEqual(A.roleBy('speed', ['icywind'], [], ''), ['mv', 'icywind']); assert.equal(A.roleBy('speed', ['protect'], ['levitate'], ''), null);
+});
 test('messages before starting', () => {
   assert.match(A.check(input(6, 0)), /almeno un matchup/); assert.match(A.check(input(6, 6)), /massimo 5/);
   assert.match(A.check(input(3, 1)), /almeno 4/); assert.match(A.check(input(6, 1, { locked: [0, 1, 2, 3, 4, 5] })), /Sblocca/);

@@ -59,7 +59,8 @@
   }
   // can p stop the condition (tailwind, trickroom or a weather) that `setter` sets? Its own Tailwind only evens the speeds, which is enough
   function denies(b, p, cond, setter, terrain) {
-    if (cond !== 'tailwind' && cond !== 'trickroom') return [...weathers(b, p)].some(w => w !== cond);
+    // a weather goes away only with an ability that brings another one by coming in: Rain Dance by hand costs a turn, and a rare set had won the card with it
+    if (cond !== 'tailwind' && cond !== 'trickroom') return [p.ability, lastAb(b, p)].some(a => WX_AB[a] && WX_AB[a] !== cond);
     if (hasMv(p, 'trickroom') || (cond === 'tailwind' && hasMv(p, 'tailwind'))) return true;
     if (!hasMv(p, 'taunt') || setter.item === 'mentalherb' || ['oblivious', 'aromaveil'].includes(setter.ability)) return false;
     // Taunt must come first: from Prankster (not on Dark types), or from a faster user when the setter has no Prankster
@@ -190,6 +191,12 @@
     setup: ['electroshot', 'meteorbeam', 'bellydrum'],
   };
   const ROLE_AB = { pivot: ['regenerator'], guard: ['intimidate', 'hospitality', 'friendguard', 'grassysurge'], disrupt: ['shadowtag'], boost: ['powerspot'], speed: [], setup: ['stamina'], terrain: ['grassysurge', 'psychicsurge', 'electricsurge', 'mistysurge'] };
+  // what gives a set one of the roles called missing, for the cards: ['mv', id], ['ab', id], ['item', id] or null (only thanks to a team-mate)
+  const SLOW = ['icywind', 'electroweb', 'rocktomb', 'bulldoze', 'lowsweep', 'mudshot', 'glaciate', 'drumbeating', 'pounce'];
+  function roleBy(r, mv, abs, item) {
+    const m = ROLE_MV[r].concat(r === 'speed' ? SLOW : []).find(q => mv.includes(q)), a = (ROLE_AB[r] || []).concat(r === 'speed' ? ['swiftswim', 'chlorophyll', 'sandrush', 'slushrush', 'unburden'] : []).find(q => abs.includes(q));
+    return m ? ['mv', m] : a ? ['ab', a] : r === 'pivot' && item === 'ejectbutton' ? ['item', item] : null;
+  }
   const TERRAIN = { grassysurge: 'Grass', psychicsurge: 'Psychic', electricsurge: 'Electric', mistysurge: 'Fairy' };
   // as IMMUNE in index.html
   const AB_DEF = { levitate: { Ground: 0 }, eartheater: { Ground: 0 }, flashfire: { Fire: 0 }, wellbakedbody: { Fire: 0 }, waterabsorb: { Water: 0 }, stormdrain: { Water: 0 }, dryskin: { Water: 0 }, voltabsorb: { Electric: 0 },
@@ -689,5 +696,5 @@
     };
   }
 
-  g.VGCAdvisor = { threatsOf, helps, harms, bond, LINK, build, balance, worthOf, duelWin, queue, CFG, handle, search, teamwork, check, verdict, rate, perOpp, legal, obvious, shortList, coreWith, cores, compare, pickCands, pickPairs, goOn, swapAll, sumFall, sevOf, swapText };
+  g.VGCAdvisor = { roleBy, threatsOf, helps, harms, bond, LINK, build, balance, worthOf, duelWin, queue, CFG, handle, search, teamwork, check, verdict, rate, perOpp, legal, obvious, shortList, coreWith, cores, compare, pickCands, pickPairs, goOn, swapAll, sumFall, sevOf, swapText };
 })(typeof window !== 'undefined' ? window : globalThis);

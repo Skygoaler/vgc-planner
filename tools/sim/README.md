@@ -835,6 +835,8 @@ team si allarga il margine di ogni matchup. La pagina lo scrive nel menu «Parti
     provati sull'altra metà: 73,7% e 75,4%. La popolarità arriva al 70,5% senza i team quasi uguali a quello provato. Da soli contano di più terreno usato davvero, debolezze in comune, tipi e scontri diretti; Helping Hand con mosse ad area e
     Terremoto accanto a chi è immune non distinguono dal caso e non ci sono.
   - *Limite*: la prova dice che somiglia a come costruiscono i giocatori forti, non che faccia vincere di più.
+- **Ogni motivo dice da dove viene** (26/12/2026, segnalato dall'utente): la scheda scrive la mossa o l'abilità (`roleBy` in `advisor.js`, `condHow` e `roleHow` in `index.html`), e in testa il set proposto. «Resiste a» e «Immune a» solo se è vero per il nuovo; se la debolezza comune finisce perché
+  esce chi la aveva, la scheda dice quello. Un meteo si considera tolto solo da un'abilità che ne porta un altro (`denies`): un set raro di Farigiraf con Rain Dance (1 su circa 50) passava per anti-sabbia. Tutti i 522 ruoli dei 547 set hanno un nome.
 - **Chi esce** (`CFG.outs`, `CFG.without`, `res.without`; 26/12/2026). Lo decidono le partite: si gioca il team senza ciascun Pokémon e possono uscire i 3 senza i quali va meglio.
   - *Perché*: su 240 cambi in 8 team (60 partite Fast-Sim l'uno) nessuna stima su chi entra prevede il guadagno (sinergia, uso, scontri diretti: correlazione tra -0,05 e 0,12), mentre il risultato del team senza chi esce sì (0,38, 5,8 errori
     standard). Togliendo uno dei 3 meno necessari il cambio rende circa 5 punti sopra la media del team, togliendo uno degli altri 3 circa 4 sotto. I piani sceglievano male: in 5 team su 8 facevano uscire anche uno dei 2 più importanti.
