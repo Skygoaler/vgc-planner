@@ -533,19 +533,87 @@
   }
   // U-turn / Volt Switch / Flip Turn: the user leaves after hitting. Worth what the best Pokemon on the bench gains
   // over the user in this match-up, a little more if the user is in danger and moves first.
-  const PIVOT = new Set(['uturn', 'voltswitch', 'flipturn']);
+  const PIVOT = new Set(['uturn', 'voltswitch', 'flipturn', 'partingshot']);
+  // The Pokemon of the bench that stands best against the foes on the field: { p, v }, or null.
+  function bestIn(ctx, foes) {
+    let best = null;
+    for (const p of ctx.bench) { const v = matchup(ctx.battle, p, foes) * 40 + switchInValue(ctx.battle, p, foes); if (!best || v > best.v) best = { p, v }; }
+    return best;
+  }
   function pivotValue(ctx, m, myPr) {
     if (!PIVOT.has(m.id) || !ctx.bench.length) return 0;
     const { battle, me } = ctx;
     const foes = ctx.foes.filter(alive);
     if (!foes.length) return 0;
     const here = matchup(battle, me, foes) * 40;
-    let best = -1e9;
-    for (const p of ctx.bench) best = Math.max(best, matchup(battle, p, foes) * 40 + switchInValue(battle, p, foes));
-    let v = Math.max(0, best - here) * 0.4;
+    let v = Math.max(0, bestIn(ctx, foes).v - here) * 0.4;
     const th = ctx.threat.get(me);
     if (th && th.dmg >= me.hp * 0.8 && foes.every(f => actsFirst(battle, me, myPr, f, bestHit(battle, f, me).pr))) v += 10;
     return Math.min(30, v);
+  }
+
+  // Parting Shot: the boosts of t after it (checked on the engine, Champions mod), or null when nothing changes: then the user does
+  // not leave either. It is a status move (Covert Cloak and Shield Dust do not stop it) and a sound (it passes Substitute). The two
+  // drops come one at a time, so Defiant and Competitive answer both. Mirror Armor sends them back, but the user leaves all the same.
+  function partedBoosts(battle, me, t) {
+    const b = t.boosts, ab = MOLD.has(me.ability) ? '' : t.ability;
+    if (['clearbody', 'whitesmoke', 'fullmetalbody', 'soundproof'].includes(ab) || t.item === 'clearamulet') return null;
+    if (ab !== 'mirrorarmor' && t.hasType('Grass') && t.side.active.some(q => alive(q) && q.ability === 'flowerveil')) return null;
+    if (ab === 'mirrorarmor') return b;
+    const to = Object.assign({}, b), k = ab === 'contrary' ? 1 : -1;
+    if (ab !== 'hypercutter') to.atk += k;
+    to.spa += k;
+    if (ab === 'defiant') to.atk += 4; else if (ab === 'competitive') to.spa += 4;
+    for (const x of ['atk', 'spa']) to[x] = Math.max(-6, Math.min(6, to[x]));
+    if (to.atk === b.atk && to.spa === b.spa) return null;
+    return t.item === 'whiteherb' && k < 0 ? b : to;
+  }
+  // Damage taken off my Pokemon: a, b = share of HP each one loses before and after, W = points per share (40 a turn, as in guardValue).
+  const relief = (a, b, W) => a.reduce((s, x, i) => s + W * (Math.min(1, x) - Math.min(1, b[i])) + (x >= 1 ? 20 : 0) - (b[i] >= 1 ? 20 : 0), 0);
+  // Worth of Parting Shot on the foe t: the damage it takes off t's best hit on the Pokemon that stay on the field (my partner and who
+  // comes in for the user), on the scale of guardValue, plus the change itself (pivotValue: who comes in, the danger of who leaves).
+  // A foe that can still Mega Evolve does it first: it counts mostly as its Mega (Metagross loses Clear Body, Clefable gets Magic Bounce).
+  function partingValue(ctx, t, m) {
+    const { battle, me } = ctx;
+    if (!alive(t)) return -10;
+    const foes = ctx.foes.filter(alive), pr = priorityOf(battle, me, m), next = ctx.bench.length ? bestIn(ctx, foes).p : me;
+    const stay = [alive(ctx.ally) ? ctx.ally : null, next].filter(Boolean);
+    const turn = pivotValue(ctx, m, pr);
+    // the drops last: two turns of the foe's attacks when I move before it, one when it has already hit
+    const W = actsFirst(battle, me, pr, t, bestHit(battle, t, next).pr) ? 80 : 40;
+    const look = () => {
+      if (statusFails(battle, me, t, m)) return -20;
+      const to = partedBoosts(battle, me, t);
+      if (!to) return -20;
+      const hits = () => stay.map(p => bestHit(battle, t, p).dmg / Math.max(1, p.hp)), a = hits(), b = withBoosts(t, to, hits);
+      return turn + relief(a, b, W);
+    };
+    let v = megaOf(battle, t) ? MEGA_P * withMegas(battle, [t], look) + (1 - MEGA_P) * look() : look();
+    // knocked out before it moves: nothing happens, as for an attack
+    if (v > 0 && foes.some(f => { const h = bestHit(battle, f, me); return h.dmg >= me.hp * 0.9 && actsFirst(battle, f, h.pr, me, pr); })) v *= 0.45;
+    return Math.min(60, v);
+  }
+
+  // Encore: three turns on the same move. A status move: nobody is hit. An attack: how much less the foe can do to
+  // my two on the field with that move alone (weak, resisted, or Fake Out, which only works on the first turn), over two turns: a
+  // single-target move counts on the one of mine it hurts most, a spread move on both. Only if I
+  // move first: otherwise the lock falls on the move it is about to use. Nothing on a foe already locked (Encore, Choice item).
+  function encoreValue(ctx, t, m) {
+    const { battle, me } = ctx, lm = battle.dex.moves.get(t.lastMove.id), slot = t.getMoveData(lm.id);
+    if (t.volatiles.encore || !slot || slot.pp <= 0 || lm.flags.failencore || t.item === 'mentalherb' || t.side.active.some(q => alive(q) && q.ability === 'aromaveil')) return -10;
+    if (lm.category === 'Status') return PROTECT.has(lm.id) ? 30 : 38;
+    if (t.volatiles.choicelock || !actsFirst(battle, me, priorityOf(battle, me, m), t, bestHit(battle, t, me).pr)) return 2;
+    const mine = ctx.mine.filter(alive);
+    const can = x => {
+      if (x.category === 'Status' || x.id === 'fakeout') return 0;
+      const spread = isSpread(x, battle, t), h = mine.map(p => {
+        const d = priorityBlocked(battle, t, p, x) || redirector(battle, t, p, x) ? 0 : estimate(battle, t, p, x.id, spread) * accuracyOf(battle, t, p, x) / Math.max(1, p.hp);
+        return Math.min(1, d) * 80 + (d >= 1 ? 20 : 0); // 40 a turn and 20 for a KO, as in guardValue
+      });
+      return spread ? h.reduce((a, b) => a + b, 0) : Math.max(0, ...h);
+    };
+    const best = Math.max(0, ...t.moveSlots.filter(q => q.pp > 0).map(q => can(battle.dex.moves.get(q.id))));
+    return Math.max(5, Math.min(60, best - can(lm)));
   }
 
   // A status move aimed at a foe that the game would make fail whatever it does: Prankster on a Dark type, Good as Gold,
@@ -619,11 +687,10 @@
     if (id === 'encore') {
       const t = foes[targetLoc - 1];
       if (!alive(t) || !t.lastMove) return { score: 0 };
-      const lm = battle.dex.moves.get(t.lastMove.id);
-      return { score: lm.category === 'Status' ? (PROTECT.has(lm.id) ? 30 : 38) : 5 };
+      return { score: encoreValue(ctx, t, m) };
     }
     if (id === 'substitute') return { score: hpFrac > 0.5 && threatened < 0.5 && !me.volatiles.substitute ? 18 : -5 };
-    if (id === 'partingshot') return { score: 15 };
+    if (id === 'partingshot') return { score: partingValue(ctx, foes[targetLoc - 1], m) };
     if (isSetup(m)) {
       const b = setupBoosts(m), to = Object.assign({}, me.boosts);
       for (const k in b) to[k] = Math.max(-6, Math.min(6, to[k] + b[k]));
@@ -2052,7 +2119,32 @@
     return parts.join(', ');
   }
 
-  function supportValue(battle, p) {
+  // The other support jobs, each by the share of these foes it works on (0..1): Parting Shot (not on who is immune or profits), Encore on
+  // who also uses status moves, Snarl and screens by the category of the foes' attacks, Wide Guard on spread moves, sleep on who can
+  // sleep, Icy Wind and Electroweb on who is then outsped by one of mine.
+  const JOBS = { parting: 0.25, encore: 0.15, snarl: 0.2, guard: 0.3, screen: 0.3, sleep: 0.3, slow: 0.3, most: 0.7 };
+  function jobsValue(battle, p, foes) {
+    const dm = id => battle.dex.moves.get(id), has = id => p.moveSlots.some(s => s.id === id);
+    const share = f => foes.filter(f).length / Math.max(1, foes.length);
+    const hits = (q, f) => q.moveSlots.some(s => { const m = dm(s.id); return m.category !== 'Status' && f(m); });
+    const uses = (q, cat) => q.moveSlots.filter(s => { const m = dm(s.id); return m.category === cat && m.basePower >= 50; }).length;
+    const main = q => uses(q, 'Physical') > uses(q, 'Special') ? 'Physical' : uses(q, 'Special') ? 'Special' : '';
+    let v = 0;
+    if (has('partingshot')) v += JOBS.parting * share(q => { const to = !statusFails(battle, p, q, dm('partingshot')) && partedBoosts(battle, p, q); return !!to && to.atk + to.spa < q.boosts.atk + q.boosts.spa; });
+    if (has('encore')) v += JOBS.encore * share(q => !statusFails(battle, p, q, dm('encore')) && q.item !== 'mentalherb' && q.moveSlots.some(s => dm(s.id).category === 'Status' && !PROTECT.has(s.id)));
+    if (has('snarl')) v += JOBS.snarl * share(q => main(q) === 'Special' && !q.hasAbility(DROP_BLOCK_AB) && !q.hasAbility(['defiant', 'competitive', 'soundproof']));
+    if (has('wideguard')) v += JOBS.guard * share(q => hits(q, m => isSpread(m, battle, q)));
+    if (has('reflect') || has('lightscreen')) v += JOBS.screen * share(q => main(q) === 'Physical' ? has('reflect') : main(q) === 'Special' && has('lightscreen'));
+    const nap = p.moveSlots.map(s => dm(s.id)).filter(m => m.category === 'Status' && (m.status === 'slp' || m.volatileStatus === 'yawn'))[0];
+    if (nap) v += JOBS.sleep * (nap.accuracy === true ? 1 : nap.accuracy / 100) * share(q => !statusBlocked(battle, p, q, nap));
+    if (has('icywind') || has('electroweb')) {
+      const mine = p.side.pokemon.map(q => q.storedStats.spe), k = 2 / 3;
+      v += JOBS.slow * share(q => { const x = q.storedStats.spe * (q.item === 'choicescarf' ? 1.5 : 1); return !q.hasAbility(DROP_BLOCK_AB) && !q.hasAbility(['defiant', 'competitive']) && (has('icywind') || !q.hasType('Ground')) && mine.filter(y => y < x && y > x * k).length >= 2; });
+    }
+    return v;
+  }
+  // foes: count the other jobs too (choice of the four, not of the lead: two supports in front are nearly always a mistake).
+  function supportValue(battle, p, foes) {
     let v = 0;
     for (const s of p.moveSlots) {
       if (s.id === 'fakeout') v += 0.35;
@@ -2063,7 +2155,7 @@
     // weather setters count through the team's plan (planBonus), not here
     if (['intimidate', 'psychicsurge', 'grassysurge', 'electricsurge', 'mistysurge'].includes(p.ability)) v += 0.25;
     if (p.item === 'focussash') v += 0.1;
-    return v;
+    return foes ? Math.max(v, Math.min(JOBS.most, v + jobsValue(battle, p, foes))) : v;
   }
 
   // Plan of a team at team preview: for each Pokemon what it sets and what it gains, against the 6 foes.
@@ -2260,7 +2352,7 @@
       const t = T[''][0], q = foes.reduce((x, y, j) => { const a = t.out[i][j], d = t.in[i][j]; return x + duel(a, d, a.pr !== d.pr ? a.pr > d.pr : t.spe[i] > t.foe[j]); }, 0) / Math.max(1, foes.length);
       return STONE.low + (STONE.high - STONE.low) * Math.max(0, Math.min(1, (STONE.good - q) / (STONE.good - STONE.bad)));
     });
-    const sup = mine.map(p => supportValue(battle, p)), subs = combos(n, size), best = new Map();
+    const sup = mine.map(p => supportValue(battle, p, foes)), subs = combos(n, size), best = new Map();
     // with only four left, another Mega already chosen (a replay of the player, the page's question) stands
     const chosen = n > size ? undefined : only !== undefined ? mine[only] : MEGA_PLAN.get(side);
     const must = [...mine.keys()].filter(i => mustMega(battle, mine[i]) && (!chosen || chosen === mine[i]));
@@ -2428,7 +2520,7 @@
   // No static vote tells a good lead from a bad one (README, "Lead provati sul motore"): the first two turns do. Once per
   // match-up both teams' lead pairs are played against each other for LEAD.turns turns with the quick AI, each pair
   // LEAD.per times against foe pairs spread evenly, and the position is scored with evaluate(). A pair's value is the
-  // mean of its trials, corrected for the strength of the foe pairs it met, plus LEAD.plan times what the pair adds to the
+  // mean of its trials, corrected for the strength of the foe pairs it met and leaning on the likely ones, plus LEAD.plan times what the pair adds to the
   // team's plan (Trick Room, weather... pay off after the turns played here). The trials depend only on the two teams
   // (own seeds, never the game's), so the same match-up always gives the same table and it is kept for the next games.
   const LEAD = { turns: 2, per: 8, temp: 0.05, plan: 0.4 };
@@ -2494,7 +2586,12 @@
     const row = pairs[0].map(() => 0), col = pairs[1].map(() => 0), mean = cells.reduce((t, c) => t + c[2], 0) / Math.max(1, cells.length);
     const fit = (out, k, other, o) => { const s = out.map(() => 0), n = out.map(() => 0); for (const c of cells) { s[c[k]] += c[2] - mean - other[c[o]]; n[c[k]]++; } out.forEach((x, i) => { out[i] = n[i] ? s[i] / n[i] : 0; }); };
     for (let k = 0; k < 6; k++) { fit(row, 0, col, 1); fit(col, 1, row, 0); }
-    T = { pairs, cand, v: [row, col.map(x => -x)].map((x, i) => x.map((v, k) => v + LEAD.plan * picks[i][k].plan)) };
+    const total = l => l.map((x, i) => x.map((v, k) => v + LEAD.plan * picks[i][k].plan)), flat = total([row, col.map(x => -x)]);
+    // a lead must hold first of all against the leads the foe is likely to choose: half of the weight of a trial is the chance
+    // that the foe picks that pair (the softmax of trialLead), half is the same for all
+    const odds = flat.map(v => { const top = Math.max(...v), e = v.map(x => Math.exp((x - top) / LEAD.temp)), t = e.reduce((p, x) => p + x, 0); return e.map(x => 0.5 / v.length + 0.5 * x / t); });
+    const lean = (me, k, other, o, sign) => me.map((x, i) => { let t = 0, n = 0; for (const c of cells) if (c[k] === i) { const q = odds[o][c[o]]; t += q * (c[2] - mean - other[c[o]]); n += q; } return sign * (n ? t / n : 0); });
+    T = { pairs, cand, v: total([lean(row, 0, col, 1, 1), lean(col, 1, row, 0, -1)]) };
     if (LEADS.size > 50) LEADS.clear();
     LEADS.set(key, T);
     return T;
@@ -2550,7 +2647,7 @@
           const def = Math.min(1, bestHit(battle, f, p).dmg / p.maxhp);
           s += off - 0.8 * def;
         }
-        return s / foes.length + supportValue(battle, p) * 0.5 + SHIELD_W * shieldPreview(battle, p, mine.filter(q => q !== p), foes);
+        return s / foes.length + supportValue(battle, p, foes) * 0.5 + SHIELD_W * shieldPreview(battle, p, mine.filter(q => q !== p), foes);
       }),
       info: mine.map(p => previewInfo(battle, p, foes)),
     });

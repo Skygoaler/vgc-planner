@@ -31,7 +31,8 @@ test('fall counts on all the games', () => {
   assert.equal(A.sumFall([r(20, 5)]).top, null);
 });
 /* fake engine: every Pokemon has a strength, a game is won when the strength of the team beats a number that depends on the seed */
-function fake(power) {
+const trait = o => Object.assign({ roles: ['speed', 'guard', 'disrupt'], def: { Ground: 1, Water: 1, Dark: 1 }, gives: [], types: ['Normal'], psy: false, wxSpeed: [] }, o);
+function fake(power, built) {
   const log = [], reading = { me: { s: 1, p: 'a' }, he: { s: 1, p: 'z' }, probs: [], foes: ['z'] };
   return { log, est: [], run: async (jobs, done) => jobs.map(j => {
     log.push(j); if (done) done(j);
@@ -40,6 +41,7 @@ function fake(power) {
     if (j.op === 'duels') return j.opps.map(() => [['z', 'Tackle', 50, 'Tackle', 50, 1]]);
     if (j.op === 'role') return { n: j.n || 84, got: j.opp === 'zz' ? 0 : j.n || 84, sim: !!j.tops, top: j.tops || null };
     if (j.op === 'show') return { win: [j.games.length], lose: [] };
+    if (j.op === 'traits') return j.sets.map(t => trait(built && built[t]));
     if (j.op === 'match') return j.sets.map(t => ({ v: j.opps.map(() => [0]), can: j.opps.map(() => [{ d: [], g: 0 }]), num: t, sets: [], gives: [], wants: [] }));
     const p = 0.4 + j.mine.split('\n\n').reduce((t, m) => t + (power[m] || 0), 0);
     return { fallbacks: 0, fall: {}, tops: [{ k: { lead: ['a', 'b'], back: ['c', 'd'], idx: [0, 1, 2, 3], g: j.n, w: 0, fin: {}, mega: {} } }, {}], games: j.keep ? Array.from({ length: j.n }, (_, i) => ({ i: j.from + i })) : [], out: Array.from({ length: j.n }, (_, i) => { const x = Math.sin((j.seed + i) * 12.9898 + j.opp.length) * 43758.5453; return x - Math.floor(x) < p ? 1 : 0; }) };
@@ -53,7 +55,7 @@ test('finds the strong one, on seeds never used before', async () => {
     assert.equal(r.tips[0].set.id, 'l'); assert.equal(r.tips[0].kind, 'ok');
     const seeds = ai => new Set(P.filter(j => j.ai === ai).flatMap(j => Array.from({ length: j.n }, (_, i) => j.seed + i)));
     const f = seeds('fast'); assert.ok([...seeds('smart')].every(s => !f.has(s)));
-    assert.equal(P.filter(j => j.ai === 'fast').reduce((t, j) => t + j.n, 0), 200 + 40 * r.cands.length + 480 + 600);
+    assert.equal(r.tried.length, 3); assert.ok(P.filter(j => j.ai === 'fast').reduce((t, j) => t + j.n, 0) <= (() => { let n = r.cands.length, g = A.perOpp(200, k) * k + 6 * A.perOpp(A.CFG.without, k) * k; A.CFG.rounds.forEach((q, i) => { if (n <= q.keep && i < A.CFG.rounds.length - 1) return; g += A.perOpp(q.games, k) * k * n; n = Math.min(n, q.keep); }); return g; })());
     assert.equal(P.filter(j => j.ai === 'smart').reduce((t, j) => t + j.n, 0), 1000);
     assert.ok(P.every(j => String(j.oppPick) === (j.opp === 'z' ? '0,1,2,3' : 'undefined')));
     assert.notEqual(r.tried[0].set.base, r.tried[1].set.base);
@@ -73,6 +75,12 @@ test('a team to fill is compared with the obvious choice', async () => {
   assert.equal(r.mode, 'fill'); assert.equal(r.obvious.id, 'g'); assert.equal(r.tips[0].kind, 'obvious');
   assert.ok(e.log.filter(j => j.ai === 'smart').every(j => j.mine.split('\n\n').length === 6));
   const s = await A.search(input(5, 2), fake({ l: 0.35 })); assert.equal(s.tips[0].set.id, 'l');
+});
+test('who leaves is decided by the games of the team without each one, not by the plans', async () => {
+  // the team wins more without e, d and c (they weigh it down): only those three leave
+  const e = fake({ c: -0.1, d: -0.12, e: -0.15 }), r = await A.search(input(6, 2), e);
+  assert.deepEqual([...new Set(r.cands.map(c => c.out))].sort(), ['c', 'd', 'e']); assert.equal(r.without.length, 6);
+  const l = await A.search(input(6, 2, { locked: [4] }), fake({ c: -0.1, d: -0.12, e: -0.15 })); assert.ok(l.cands.every(c => c.out !== 'e')); assert.equal(l.without.length, 5);
 });
 test('messages before starting', () => {
   assert.match(A.check(input(6, 0)), /almeno un matchup/); assert.match(A.check(input(6, 6)), /massimo 5/);
@@ -99,9 +107,23 @@ test('losing the pair that took the closer away is a fault; the obvious choice s
   const x = { team: ['q', 'w', 'e', 'r'].map(b => ({ base: b })), pool: [{ base: 'z', n: 1, item: 'i' }], metaTeams: [['z', 'y'], ['z', 'k']] };
   assert.equal(A.obvious(x).shared, 0);
 });
-test('synergy needs enough top teams, not one', () => {
-  const x = { team: ['a', 'b', 'c'].map(b => ({ base: b })), metaTeams: [['a', 'b', 'rare']].concat(Array.from({ length: 5 }, () => ['a', 'b', 'often']), Array.from({ length: 9 }, () => ['q', 'w'])) };
-  const s = A.synergy(x); assert.equal(s.rare, undefined); assert.ok(s.often > 0);
+test('synergy is read from the sets, not from how often two species are seen together', () => {
+  const T = (id, f, o) => Object.assign(trait(o), { id, f: Object.assign({ mv: [], abs: [], item: '', ground: true, ter: '', sets: [], setup: false, spe: 100, bulk: 1, pow: 1, att: [] }, f) }), ctx = { u: [40, 20], spe: [90, 150, 190], pow: 5, bulk: 5 };
+  const hit = (t, o) => Object.assign({ id: t.toLowerCase(), t, all: false, spread: false, pri: 0 }, o), ks = (c, m) => A.bond(c, [m], ctx).links.map(l => l.k).sort();
+  const sun = T('sun', { sets: ['sunnyday'] }, { gives: ['sunnyday'] }), rain = T('rain', { sets: ['raindance'] }, { gives: ['raindance'] }), chl = T('chl', {}, { wxSpeed: ['sunnyday'] });
+  assert.deepEqual(ks(sun, chl), ['weather']); assert.ok(A.bond(sun, [chl], ctx).s > 0);
+  assert.deepEqual(ks(rain, chl), ['wxClash']); assert.deepEqual(ks(rain, sun), ['wxClash']); assert.ok(A.bond(rain, [chl], ctx).s < 0);
+  // a move that lives on the terrain is a stronger link than a type it helps; Psychic Terrain stops the priority of its own side
+  const psy = T('psy', { ter: 'Psychic' }), exp = T('exp', { mv: ['expandingforce'], att: [hit('Psychic')] }), jet = T('jet', { att: [hit('Water', { id: 'aquajet', pri: 1 })] });
+  assert.ok(A.bond(psy, [exp], ctx).s > A.bond(psy, [T('p2', { att: [hit('Psychic')] })], ctx).s); assert.deepEqual(ks(psy, jet), ['prio']);
+  assert.deepEqual(ks(psy, T('grs', { ter: 'Grass' })), ['terClash']);
+  // Tailwind counts for the foes it lets a team-mate outrun, not for one that is already faster
+  const wind = T('wind', { mv: ['tailwind'] }), two = [hit('Normal'), hit('Normal')], v = spe => (A.helps(wind, T('b', { spe, att: two }), ctx).speed || [0])[0];
+  assert.equal(v(100).toFixed(2), '0.67'); assert.equal(v(200), 0);
+  // types and duels: who covers me, and who shares my weakness
+  const fire = T('fire', {}, { def: { Water: 2, Ground: 2 } }), wat = T('wat', {}, { def: { Water: 0.5, Ground: 1 } }), rock = T('rock', {}, { def: { Water: 2, Ground: 1 } });
+  assert.deepEqual(A.helps(wat, fire, ctx).types, [0.5, ['Water']]); assert.deepEqual(A.harms(rock, fire, ctx).weak, [0.5, ['Water']]); assert.ok(A.bond(wat, [fire], ctx).s > A.bond(rock, [fire], ctx).s);
+  assert.deepEqual(A.helps(Object.assign({}, wat, { win: [true, false] }), Object.assign({}, fire, { win: [false, false] }), ctx).checks, [40 / 60, [0]]);
 });
 test('a Pokemon that does badly against one opponent stays on the bench: it is not thrown away', () => {
   const m = (...v) => ({ v: v.map(x => [x]), can: v.map(() => [{ d: [], g: 0 }]) }), pool = [mon('two'), mon('flat')];
@@ -143,11 +165,45 @@ const rain = () => { const T = []; for (let i = 0; i < 8; i++) T.push(['l', 'm',
 test('two places: a core of the top teams comes in as a pair, and takes both places', async () => {
   const e = fake({ l: 0.15, m: 0.15 }), r = await A.search(input(6, 2, { locked: [0, 1, 2, 3], metaTeams: rain() }), e), t = r.tips[0];
   assert.ok(t.more); assert.deepEqual([t.set.id, t.more.set.id].sort(), ['l', 'm']); assert.deepEqual([t.out, t.more.out].sort(), ['e', 'f']); assert.ok(t.core.n >= 5);
-  assert.ok(e.log.filter(j => j.op === 'play').every(j => j.mine.split('\n\n').length === 6)); assert.ok(t.more.duels && t.duels);
-  assert.ok(r.cands.some(c => !c.more)); assert.ok(r.cands.length <= 22);
+  assert.ok(e.log.filter(j => j.op === 'play' && j.seed >= A.CFG.seeds.select).every(j => j.mine.split('\n\n').length === 6)); assert.ok(t.more.duels && t.duels);
+  assert.ok(r.cands.some(c => !c.more)); assert.ok(r.cands.length <= A.CFG.ones + A.CFG.pairs);
   const o = await A.search(input(6, 2, { locked: [0, 1, 2, 3, 4], metaTeams: rain() }), fake({ l: 0.15, m: 0.15 })); assert.ok(o.cands.every(c => !c.more));
 });
 test('a team of four is filled with a pair and compared with the two most common ones', async () => {
   const e = fake({ l: 0.2, m: 0.2 }), r = await A.search(input(4, 2, { metaTeams: rain() }), e);
   assert.ok(e.log.filter(j => j.ai === 'smart').every(j => j.mine.split('\n\n').length === 6)); assert.ok(r.cands.every(c => c.more)); assert.deepEqual([r.tips[0].set.id, r.tips[0].more.set.id].sort(), ['l', 'm']);
+});
+const T = (id, o) => Object.assign({ id }, trait(Object.assign({ roles: [] }, o)));
+test('how a team is built: missing roles, shared weaknesses, the ones the plan justifies', () => {
+  const w = t => ({ def: Object.assign({ Ground: 1, Water: 1, Dark: 1 }, t) });
+  const g = A.build([T('a', w({ Ground: 2 })), T('b', w({ Ground: 2 })), T('c', w({ Ground: 4 })), T('d', w({ Ground: 0 }))]);
+  assert.deepEqual(g.weak.map(x => [x.t, x.by.length, x.res]), [['Ground', 3, 1]]); assert.deepEqual(g.missing, ['speed', 'guard', 'disrupt']);
+  assert.equal(A.build([T('a', w({ Ground: 2 })), T('b', w({ Ground: 2 })), T('c', w({ Ground: 2 })), T('d', w({ Ground: 0 })), T('e', w({ Ground: 0.5 }))]).weak.length, 0);
+  const wet = x => ['a', 'b', 'c'].map((i, k) => T(i, Object.assign(w({ Water: 2 }), { gives: k ? [] : x })));
+  assert.equal(A.build(wet([])).weak.length, 1); assert.equal(A.build(wet(['sunnyday'])).weak.length, 0);
+  const psy = p => ['a', 'b', 'c'].map(i => T(i, Object.assign(w({ Dark: 2 }), { types: ['Psychic'], psy: p })));
+  assert.equal(A.build(psy(false)).weak.length, 1); assert.equal(A.build(psy(true)).weak.length, 0);
+  const swim = T('s', { wxSpeed: ['raindance'] }); assert.ok(A.build([swim]).missing.includes('speed')); assert.ok(!A.build([swim, T('p', { gives: ['raindance'] })]).missing.includes('speed'));
+});
+test('a hole in the meta is told and takes no points away', () => {
+  const m = (id, roles, ...win) => T(id, { roles, win }), th = ['K', 'R', 'Z'].map(id => ({ id, u: 20 }));
+  const q = A.balance(A.build([m('a', ['speed'], true, true, false), m('b', [], true, true, false), m('c', [], false, true, false)]), A.build([m('b', [], true, true, false), m('c', [], false, true, false), m('n', ['guard'], false, true, true)]), th);
+  assert.deepEqual(q.holes.map(h => [h.id, h.was, h.now]), [['K', 2, 1]]); assert.deepEqual(q.better.map(h => h.id), ['Z']); assert.deepEqual([q.plus, q.minus], [['guard'], ['speed']]);
+  const rare = A.balance({ roles: {}, weak: [], ans: [['a', 'b']] }, { roles: {}, weak: [], missing: [], ans: [[]] }, [{ id: 'K', u: 12 }]); assert.deepEqual([rare.drops.length, rare.holes.length], [1, 0]);
+  assert.equal(A.worthOf(q), 0); assert.equal(A.worthOf(Object.assign({}, q, { holes: [] })), A.worthOf(q)); assert.ok(A.worthOf(Object.assign({}, q, { minus: [] })) > 0);
+});
+test('the same candidates with and without the meta; its holes are on the cards', async () => {
+  const duel = e => { const run = e.run; e.run = async (jobs, on) => { const R = await run(jobs, on); jobs.forEach((j, i) => { if (j.op === 'duels' && j.opps[0].startsWith('K')) R[i] = [[['K', 'Tackle', j.set === 'l' ? 10 : 100, 'Tackle', 50, 1]]]; }); return R; }; return e; };
+  const locked = [0, 1, 2, 3, 4], a = await A.search(input(6, 2, { locked }), fake({ l: 0.3 })), b = await A.search(input(6, 2, { locked, threats: [{ id: 'k', u: 20, text: 'K' }] }), duel(fake({ l: 0.3 })));
+  assert.deepEqual(a.cands.map(c => c.set.id), b.cands.map(c => c.set.id)); assert.equal(b.tips[0].set.id, 'l'); assert.equal(b.tips[0].kind, 'ok');
+  assert.equal(b.build.ans[0].length, 6); assert.deepEqual(b.tips[0].bal.holes, []);
+  const lone = duel(fake({ l: 0.3 })), run = lone.run; lone.run = async (jobs, on) => { const R = await run(jobs, on); jobs.forEach((j, i) => { if (j.op === 'duels' && j.opps[0].startsWith('K') && !['a', 'f'].includes(j.set)) R[i] = [[['K', 'Tackle', 10, 'Tackle', 50, 1]]]; }); return R; };
+  const h = await A.search(input(6, 2, { locked, threats: [{ id: 'k', u: 20, text: 'K' }] }), lone);
+  assert.deepEqual([h.tips[0].bal.holes[0].was, h.tips[0].bal.holes[0].now], [2, 1]); assert.equal(h.tips[0].kind, 'ok');
+});
+test('a missing role and a shared weakness have their places among the candidates', async () => {
+  const none = { roles: [] }, soft = { def: { Ground: 2, Water: 1, Dark: 1 } }, B = {}; 'abcdef'.split('').forEach(i => { B[i] = Object.assign({}, none, soft); }); 'ghimnopqrst'.split('').forEach(i => { B[i] = none; });
+  B.s = { roles: ['speed'] }; B.t = { roles: [], def: { Ground: 0, Water: 1, Dark: 1 } };
+  const r = await A.search(input(6, 2), fake({}, B)), of = w => r.cands.filter(c => c.way === w).map(c => c.set.id);
+  assert.ok(of('role').includes('s')); assert.ok(of('cover').includes('t')); assert.ok(r.cands.length <= A.CFG.cands);
 });

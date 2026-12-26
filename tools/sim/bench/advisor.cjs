@@ -9,11 +9,12 @@
 'use strict';
 const fs = require('fs'), { isMainThread, parentPort, Worker } = require('worker_threads');
 const L = require('./lib.cjs');
-const ADV = L.ROOT + '/tools/sim/advisor.js';
+// VGC_AI / VGC_ADV: a fixed copy of ai.js / advisor.js, so that a measure does not change when somebody edits the project meanwhile
+const ADV = process.env.VGC_ADV || L.ROOT + '/tools/sim/advisor.js';
 const loadAdv = () => require('vm').runInThisContext(fs.readFileSync(ADV, 'utf8'), { filename: ADV });
 
 if (!isMainThread) {
-  L.load(); loadAdv();
+  L.load(process.env.VGC_AI); loadAdv();
   parentPort.on('message', m => { let r; try { r = { id: m.id, r: VGCAdvisor.handle(m.job) }; } catch (e) { r = { id: m.id, error: String(e && e.stack || e) }; } parentPort.postMessage(r); });
 } else {
   loadAdv();
@@ -41,7 +42,7 @@ if (!isMainThread) {
   exports.input = (team, opps, o) => {
     const by = new Map(), all = teamsOf();
     all.forEach((t, a) => t.sets.forEach(s => { const m = mon(s), k = [m.id, m.item, m.mv.slice().sort()].join('|'), x = by.get(k); if (x) { x.n++; x.at.push(a); if (s.sp && !x.own) { x.text = m.text; x.own = 1; } } else by.set(k, Object.assign(m, { n: 1, at: [a], own: s.sp ? 1 : 0 })); }));
-    return Object.assign({ team, locked: [], opps: opps.map(t => ({ name: t.who, text: t.sets.map(L.setText).join('\n\n'), pick: null })), pool: [...by.values()], metaTeams: all.map(t => t.sets.map(s => L.data().champ.species[s.id][8] || s.id)), games: 250 }, o);
+    return Object.assign({ team, locked: [], opps: opps.map(t => ({ name: t.who, text: t.sets.map(L.setText).join('\n\n'), pick: null })), pool: [...by.values()], metaTeams: all.map(t => t.sets.map(s => L.data().champ.species[s.id][8] || s.id)), threats: VGCAdvisor.threatsOf(L.data().meta.usage, [...by.values()]), games: 250 }, o);
   };
   const nm = id => L.data().champ.species[id] ? L.data().champ.species[id][0] : id, rank = id => { const s = L.data().champ.species[id], b = s && s[8] || id, u = L.data().meta.usage.findIndex(x => (L.data().champ.species[x.id] || [])[8] === b || x.id === b); return u < 0 ? '50+' : u + 1; };
   const say = p => p.t === 'closer' ? p.foe + ' chiude e ' + (p.two ? 'cade solo con ' + p.two.join(' + ') : p.by.length ? 'lo batte solo ' + p.by[0] : 'nessuno lo batte da solo') : p.t === 'open' ? 'il piano con ' + p.me + ' non toglie ' + p.foe + (p.cover ? ' (solo coperto)' : '') : p.t === 'cond' ? p.cond + ' di ' + p.foe + ' (ne approfitta ' + p.users.join(', ') + ')' : 'piano piu debole di ' + p.d;
@@ -49,6 +50,8 @@ if (!isMainThread) {
     console.log('TEAM ' + x.team.map(m => nm(m.id)).join(', '));
     r.reads.forEach((q, k) => { console.log(' contro ' + x.opps[k].name + ' [' + q.foes.join(', ') + '] vinte ' + Math.round(r.diag.by[k]) + '% | mio: ' + q.me.p + ' ' + q.me.speed + ' ' + q.me.weather + ' ' + q.me.s + ' | suo: ' + q.he.p + ' ' + q.he.speed + ' ' + q.he.weather + ' ' + q.he.s); q.probs.forEach(p => console.log('    - ' + say(p))); });
     if (r.diag.fall) console.log(' cade presto: ' + JSON.stringify(r.diag.fall));
+    if (r.build) console.log(' ruoli mancanti: ' + (r.build.missing.join(', ') || '-') + ' | debolezze comuni: ' + (r.build.weak.map(w => w.t + ' (' + w.by.length + ' deboli, ' + w.res + ' resistono)').join(', ') || '-') + (r.build.ans ? ' | risposte: ' + x.threats.map((t, k) => nm(t.id) + ' ' + r.build.ans[k].length).join(', ') : ''));
+    (r.first || []).concat(r.tried || []).forEach(c => { if (c.bal) console.log(' BILANCIO ' + nm(c.set.id) + ': ' + JSON.stringify(Object.assign({}, c.bal, { weak: c.bal.weak.map(w => w.t), holes: c.bal.holes.map(h => nm(h.id) + ' ' + h.was + '>' + h.now), better: c.bal.better.map(h => nm(h.id) + ' ' + h.was + '>' + h.now), open: c.bal.open.map(h => nm(h.id)) }))); });
     r.cands.forEach(c => console.log(' ' + (c.out ? nm(c.out) : '(posto vuoto)') + ' -> ' + nm(c.set.id) + (c.more ? ' e ' + nm(c.more.out) + ' -> ' + nm(c.more.set.id) : '') + (c.road ? ' [piano nuovo: ' + c.road + ']' : '') + ' @ ' + c.set.item + ' [' + c.set.mv.join(',') + '] ' + c.way + ' punti ' + c.score + ' uso #' + rank(c.set.id) + '\n      toglie: ' + (c.fixes.map(p => x.opps[p.o].name + ': ' + say(p)).join('; ') || '-') + '\n      crea: ' + (c.adds.map(p => x.opps[p.o].name + ': ' + say(p)).join('; ') || '-')));
     (r.tried || []).forEach(t => console.log(' VERIFICA ' + (t.out ? nm(t.out) : '') + ' -> ' + nm(t.set.id) + (t.more ? ' e ' + nm(t.more.out) + ' -> ' + nm(t.more.set.id) : '') + ': ' + t.base.toFixed(1) + ' -> ' + t.wr.toFixed(1) + ' (' + t.diff.toFixed(1) + ', ' + t.lo.toFixed(1) + '..' + t.hi.toFixed(1) + ') ' + t.kind));
   };

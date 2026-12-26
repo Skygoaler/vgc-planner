@@ -401,6 +401,26 @@ Misure contro la versione del commit `7764f23`:
 35.304 controlli di stato senza differenze, 0 scelte rifiutate. I doppi supporti restano possibili (Farigiraf + Incineroar nei team Trick Room).
 Trick Room e Tailwind attive si vedono meno di prima (turni-Pokemon 503 / 718 e 198 / 318): da ricontrollare con il pianificatore.
 
+### Lead pesati sui lead avversari più probabili (26/12/2026)
+Dal video «VGC 101 - Position better Win more»: coprire i lead pericolosi, non tutti. In `leadTable` metà del peso di una prova è la probabilità che
+l'avversario scelga quella coppia (lo stesso softmax di `trialLead`), metà è uguale per tutte. **Tenuti per scelta dell'utente**, sapendo che:
+
+| Misura | Risultato |
+|---|---|
+| Contro la versione di prima, coppie di team mai usate, Fast-Sim | 53,3% su 2400 (+-1,5, calcolato per coppia di team) |
+| Lo stesso, Deep-Sim | 51,0% su 600 (+-2,8): pari |
+| Contro i lead veri dei giocatori (328 preview, 4592 partite Fast-Sim) | **+0,5 punti (+-1,6): nessun guadagno dimostrato** |
+| Contro lead uniformi tra i candidati / primo lead del piano | +0,5 (+-1,7) / -0,8 (+-2,1) |
+
+Il guadagno è contro un'IA che sceglie i lead allo stesso modo: non vuol dire «gioca meglio». La scelta è un po' più rumorosa (rifacendo le prove con altri
+seed cambia nel 48% dei casi, prima 43%). Il lead vero del giocatore è tra i candidati solo nel 60% dei casi: è il limite più grande.
+549 controlli di stato senza differenze, stesso seed stessa partita, 0 scelte rifiutate.
+
+**Provato e scartato: ingresso del sostituto dopo un KO nella corsa di `evaluate`.** Nei due turni previsti chi cade lascia il posto vuoto (84% delle posizioni
+valutate). Farlo riempire dalla panchina: Deep-Sim 47,3% su 560 (+-4,2); chi vince indovinato nel 76,9% delle posizioni, prima 77,4%.
+**Provato e scartato: linea sicura da avanti.** In vantaggio, le mosse finaliste rigiocate con altri 3 seed, metà media e metà caso peggiore: Deep-Sim 49,9% su 1360
+(+-2,7), partite perse dopo essere stati avanti 28,8% contro 28,2%. Dettagli in `docs/superpowers/specs/2026-12-26-positioning-design.md`.
+
 ### Piano partita: win condition (dal 22/12/2026)
 Prima dei lead l'IA si chiede **come vince** (`gamePlans` in `ai.js`, circa 20-40 ms, nessuna partita giocata):
 1. confronta ogni mio Pokémon con ogni avversario: turni per il KO, chi muove prima, PS che restano. Danni del motore,
@@ -681,6 +701,45 @@ Lightning Rod non fa più da scusa. Col team dell'utente, Floette senza Mega acc
 **Limiti**: gioca più da setupper, ma non vince di più in modo misurabile. `setup-dietro-fake-out` è al 35%; `fake-out-sul-setter` è sceso dal 100% al 70% (Nasty Plot al posto dell'attacco: sbagliato). Fast-Sim resta a 0% nelle due posizioni di setup.
 Una scelta rara può ancora essere rifiutata (mossa disabilitata in modo nascosto, 3 su 2000 partite nella versione vecchia).
 
+### Pokémon di supporto: Parting Shot, Encore, scelta dei 4 (26/12/2026)
+Principi e buchi di partenza in `docs/supporti-dal-video.md`. Tre cambi, uno alla volta, ognuno misurato contro il precedente.
+
+1. **Parting Shot** (`partingValue`, `partedBoosts`): prima valeva sempre 15. Ora vale il danno che toglie al miglior colpo del bersaglio su chi resta in campo (il compagno e
+   chi entra), per due turni se muovo prima di lui e uno se ha già colpito, più il valore del cambio (`pivotValue`, come U-turn). Se chi la usa cade prima di muovere vale meno.
+   Effetti verificati sul motore, mod Champions: Defiant e Competitive scattano a tutti e due i cali (+3 netto); Clear Body, White Smoke, Soundproof, Good as Gold, Buio contro
+   Prankster e priorità bloccata la fermano, e chi la usa **non esce**; con Mirror Armor e White Herb il calo non resta ma si esce; Hyper Cutter tiene l'Attacco; Contrary ci guadagna;
+   passa Substitute; Covert Cloak e Inner Focus non la fermano (per questo non si usa `INTIM_PROOF`). Un avversario che può megaevolvere conta soprattutto come Mega.
+2. **Encore** (`encoreValue`): su un attacco valeva 5. Ora vale quanto danno in meno può fare il bersaglio con quella mossa sola, per due turni; Fake Out conta zero, perché dopo il primo
+   turno fallisce. Solo se muovo prima; niente su chi è già bloccato, Mental Herb o Aroma Veil. Prima stesura scartata: sommava i colpi sui miei due anche per le mosse a bersaglio
+   singolo, e in 126 usi su 172 bloccava una mossa ancora forte.
+3. **Scelta dei 4** (`jobsValue`, `JOBS`): contano anche Parting Shot, Encore, Snarl, Wide Guard, Reflect / Light Screen, sonno, Icy Wind / Electroweb, ognuno per la quota dei sei avversari su cui
+   funziona, con un tetto di 0,7 per Pokémon. Grimmsnarl passa in media da 0 a 0,51. Il lead **non** li conta: due supporti davanti sono quasi sempre un errore.
+
+| Misura | Deep-Sim | Fast-Sim, 2000 partite (+-2,2) |
+|---|---|---|
+| Parting Shot, team con la mossa | 48,7% su 1120 (+-3,0; due prove, 48,4% e 48,9%) | 50,5% |
+| Encore, team con la mossa | 50,7% su 560 (+-4,2) | 50,5% |
+| Scelta dei 4, team con quelle mosse | 49,5% su 560 (+-4,2) | 51,0% (con la prima stesura di Encore) |
+| Tutto insieme | 51,5% su 1120 (+-3,0) | 51,3%, tutti i team |
+| Tutto insieme, sulla versione coi lead pesati | 48,8% su 560 (+-4,2) | 50,1%, tutti i team |
+
+Forza pari: tutto insieme in Deep-Sim 50,6% su 1680 (+-2,4). Parting Shot da sola resta un po' sotto la metà, dentro il margine: nessun guadagno dimostrato.
+
+| Comportamento (nuova / vecchia) | Partite | Numeri |
+|---|---|---|
+| Parting Shot su chi fa poco danno; su Defiant e simili | Fast-Sim, 2000 | 18 / 56; 0 / 4 |
+| Parting Shot con cui si esce davvero | Deep-Sim, 1120, tutto insieme | 22 / 7 |
+| Encore su un attacco debole | Deep-Sim, 1120, tutto insieme | 14 / 2 |
+| Reflect e Light Screen; Electroweb | Deep-Sim, 1120, tutto insieme | 48 / 15; 107 / 81 |
+| Due supporti in lead, quando i 4 ne hanno due | Deep-Sim, 1120, tutto insieme | 10 su 209 / 8 su 161 |
+| Miglior attaccante vivo alla fine | Deep-Sim, 1120, tutto insieme | 321 / 276 |
+
+Verifiche: 2667 controlli di stato senza differenze, stesso seed stesso risultato con le due IA, 0 partite interrotte, posizioni di prova invariate (54% e 72%). Scelte rifiutate: 0 nelle misure finali;
+nelle prove di Encore qualcuna in tutte e due le versioni, per Imprison avversaria (3 set), che disabilita le mosse di nascosto: esisteva già. Replay (328 preview): 4 in comune 2,87 come prima, stesso lead 10% contro 11%.
+
+**Limiti**: `encore-su-protect` resta a 0%: il vantaggio si vede dopo 5-6 turni e la valutazione ne vede due. Encore su un attacco debole è rara, perché di solito l'ultima mossa usata è quella forte. I pesi di
+`JOBS` sono scelti a ragionamento, non tarati. Metriche nuove in `metrics.cjs`: `ps:`, `enc:`, `opp:psBench`, `opp:psNoBench`, `opp:encore`.
+
 ### Banco di prova strategico (dal 22/12/2026)
 In `bench/`, solo Node e sviluppo:
 - `positions.cjs`: 17 posizioni con risposta nota (3 dal video di Xephyr), premesse controllate sul motore. Dice quanto spesso l'IA da la
@@ -724,8 +783,8 @@ che non cambia `ai.js` né `runner.js`: le letture (`handle`) girano nel worker 
 |---|---|---|
 | 1 | `gamePlans` dei due lati contro ogni avversario: i problemi del team | - |
 | 2 | dove si perde, e se il Pokémon del piano cade presto | 200 Fast-Sim |
-| 3 | 16 cambi dai set dei top team (12 e fino a 10 coppie, se ci sono due posti liberi o sbloccati), mostrati subito come **stime** | - |
-| 4 | selezione: 16 (o 22) × 40, 8 × 60, 5 × 120 | 1.720-1.960 Fast-Sim |
+| 3 | chi può uscire: il team senza ciascuno dei suoi; poi fino a 60 cambi dai set dei top team (44 e fino a 16 coppie, se ci sono due posti liberi o sbloccati), mostrati subito come **stime** | 60 Fast-Sim per ogni Pokémon non bloccato |
+| 4 | selezione: fino a 60 × 14, 20 × 30, 8 × 60, 4 × 60 | fino a circa 2.160 Fast-Sim |
 | 5 | team attuale e 3 finalisti di specie diverse, seed mai usati prima | 4 × 250 (400, 800) Deep-Sim |
 
 **Le partite si dividono tra gli avversari**: 250 per versione sono 125 contro ciascuno con 2 team, 84 con 3, 50 con 5. Il totale quindi non cambia (a parte l'arrotondamento) e la durata nemmeno: con più
@@ -734,14 +793,14 @@ team si allarga il margine di ogni matchup. La pagina lo scrive nel menu «Parti
 - **Problemi**: `closer` (il loro Pokémon del piano che nessuno dei miei, o uno solo, batte da solo), `open` (un avversario che il mio piano non toglie), `cond`
   (Tailwind, Trick Room o meteo che non so fermare), `fall` (dalle partite). `weak` (piano più debole) si legge ma non conta.
 - **Coppie** (`more`: il secondo cambio, 25/12/2026): `cores` prende dai top team le coppie di specie che il giocatore non ha, viste insieme in almeno 5 team e con lift log2 ≥ 0,7
-  (Archaludon + Pelipper, Camerupt + Farigiraf), con i set visti negli stessi team. Le prime per lift e scontri diretti passano dalla lettura dei piani al posto delle coppie di posti sbloccati. Se ne provano 10 in partita perché le stime sbagliano: la migliore di una ricerca vera era fuori dalle prime 6.
-- **Core con uno solo dei miei** (`coreWith`): Froslass con Heatran entra tra i candidati `mate` anche se non gioca con altri due del team.
+  (Archaludon + Pelipper, Camerupt + Farigiraf), con i set visti negli stessi team. Le prime per lift e scontri diretti passano dalla lettura dei piani al posto delle coppie di posti sbloccati. Se ne provano fino a 16 in partita perché le stime sbagliano: la migliore di una ricerca vera era fuori dalle prime 6.
+- **Core con uno solo dei miei** (`coreWith`): si mostra soltanto («insieme in N top team»), non sceglie e non dà punti dal 26/12/2026.
 - **Piano nuovo** (`alt`, `gain`, `road`): `readTeam` tiene il miglior piano che poggia sui nuovi (chi chiude, chi mette Tailwind, Trick Room o meteo). `road` = condizioni usate da quel piano che prima nessuno dei
   miei poteva dare. Non serve che sia migliore del piano di oggi: è un'altra strada, e ha posti riservati nella selezione.
 - **Chi passa la selezione** (`goOn`): a turno la media migliore, il `reach` migliore (i guadagni contano interi, le perdite a metà, così passa anche chi risolve un matchup solo) e il tipo che manca (singolo o
   coppia). Prima contava solo la media sugli avversari e i finalisti erano 2.
 - **Filtro del piano avversario**: un cambio si scarta solo se il loro piano migliora contro più di metà degli avversari (prima bastava la media).
-- **Tipi di cambio** (`way`), con i posti dati a turno: `beat` batte il problema, `cond` toglie la condizione, `guard` protegge chi cade, `mate` sinergia nei top team, `solid` regge gli scontri diretti.
+- **Tipi di cambio** (`way`), con i posti dati a turno: `beat` batte il problema, `cond` toglie la condizione, `guard` protegge chi cade, `mate` sinergia letta dai set (sotto), `solid` regge gli scontri diretti.
 - **Un problema è «tolto» solo per merito del nuovo Pokémon**: lo batte da solo o ferma quella condizione (`ans`, `stop`). Se il piano avversario passa semplicemente a un altro
   Pokémon non conta; allo stesso modo è «creato» solo se le risposte a quel Pokémon diminuiscono.
 - **Il punteggio serve a scegliere cosa provare, non a prevedere il risultato**: la classifica la fanno solo le partite.
@@ -757,6 +816,42 @@ team si allarga il margine di ogni matchup. La pagina lo scrive nel menu «Parti
 - **Consigli iniziali**: le prime stime (`first`) restano nel risultato finale anche se le partite non le scelgono, con `sel` (partite Fast-Sim giocate in selezione e % di vittorie).
 - **Flowchart dei cambi promossi**: con `env.flows` la verifica Deep-Sim tiene le partite turno per turno e il lavoro `show` (`showAdv` in `worker.js`) ne sceglie i piani con
   `showGames`, come per un matchup; le partite in più per il piano principale non contano nelle percentuali. Si fanno solo dove il nuovo Pokémon è portato almeno nel 20%.
+- **Com'è costruito il team** (26/12/2026, dai principi del manuale di teambuilding dell'utente; `traits`, `build`, `balance`). Tre letture, senza partite:
+  - *Ruoli* da mosse, abilità e strumento. «Mancano» solo quelli che quasi tutti i 323 top team distinti hanno: disturbo 96%, controllo della velocità 91%, riduzione dei danni 89%. Gli altri (terreno 64%,
+    setup 63%, pivot 56%, meteo 49%, aiuto ai danni 30%) si mostrano se cambiano, ma non sono mancanze. Il 24% dei top team ne ha almeno uno mancante. Unburden conta solo con uno strumento che si consuma, Swift Swim e simili solo con chi porta il meteo.
+  - *Debolezza comune*: almeno 3 deboli e al massimo 1 che resiste (36% dei top team, quasi sempre Terra). Non contano Acqua col sole, Fuoco con la pioggia, Buio, Spettro e Coleottero sui tipi Psico con Psychic Terrain.
+  - *Risposte*: per le specie usate in almeno il 10% dei team (`threatsOf`, col set più giocato) quanti dei miei vincono l'uno contro uno (`duels`). 3 a favore, 2 alla pari, 1 o 0 buco.
+  - **Nella scelta** entrano ruoli e debolezze: due tipi di cambio in più, `role` e `cover`, e un piccolo peso (0,25 a ruolo, 0,15 a debolezza, anche in negativo). Un modo nuovo di chiudere pesa 0,5 invece di 0,3 se chi mette
+    la condizione è già nel team (`shares`). I pesi non sono tarati. I posti in totale non crescono per questo: con i nuovi tipi qualche candidato di prima esce.
+  - **I buchi nel meta** (`holes`: specie sopra il 20% d'uso, 8 oggi, con le risposte scese a 1 o 0) si dicono e basta: non toccano punteggio, selezione o verdetto (decisione dell'utente). C'è un test apposta.
+    Soglia misurata su 20 top team e 5.520 cambi: al 10% l'avviso uscirebbe nel 62% dei cambi, al 20% nel 37%. Tra il 10 e il 20% il calo (`drops`) si vede solo nel «Bilancio».
+  - *Limite*: l'uno contro uno non vede supporti, cambi e coppie; un Pokémon di supporto risulta quasi sempre senza risposte.
+- **Sinergia** (26/12/2026; `helps`, `harms`, `bond`, pesi `LINK`). Prima era quanto spesso due specie si vedono insieme: popolarità, non sinergia. Ora si legge da come sono fatti i due set, nei due versi.
+  - *Aiuti*: meteo a chi ci vive, terreno a chi ha la mossa giusta, Shadow Tag con Perish Song, Lightning Rod e Storm Drain per chi è debole, Fake Out o redirect per chi fa setup o mette Trick Room e Tailwind, protezione a chi colpisce forte
+    e regge poco, velocità (quanti dei più usati il compagno supera grazie a Tailwind, Trick Room, Icy Wind), tipi (resiste a ciò che l'altro soffre), scontri diretti (batte chi batte l'altro, pesato con l'uso).
+  - *Intralci*: due meteo o due terreni diversi, meteo che indebolisce le mosse del compagno, Psychic Terrain con la sua priorità, terreno che blocca il suo sonno, mosse che lo colpiscono, abilità che gli attira le mosse, stesse debolezze.
+  - *Giudizio*: posto (0-1) tra tutte le alternative legali per quel posto. Entra nel punteggio (`CFG.syn.w`); chi sta sotto la metà non va in partita, a meno che non ci sia altro.
+  - *Prova*: tolto un Pokémon da ognuno dei 323 top team distinti, la sinergia preferisce quello vero a uno preso da un altro top team (quindi con la stessa popolarità) nel **74,4%** di 11.628 confronti; il caso è 50%. Pesi stimati su metà dei team e
+    provati sull'altra metà: 73,7% e 75,4%. La popolarità arriva al 70,5% senza i team quasi uguali a quello provato. Da soli contano di più terreno usato davvero, debolezze in comune, tipi e scontri diretti; Helping Hand con mosse ad area e
+    Terremoto accanto a chi è immune non distinguono dal caso e non ci sono.
+  - *Limite*: la prova dice che somiglia a come costruiscono i giocatori forti, non che faccia vincere di più.
+- **Chi esce** (`CFG.outs`, `CFG.without`, `res.without`; 26/12/2026). Lo decidono le partite: si gioca il team senza ciascun Pokémon e possono uscire i 3 senza i quali va meglio.
+  - *Perché*: su 240 cambi in 8 team (60 partite Fast-Sim l'uno) nessuna stima su chi entra prevede il guadagno (sinergia, uso, scontri diretti: correlazione tra -0,05 e 0,12), mentre il risultato del team senza chi esce sì (0,38, 5,8 errori
+    standard). Togliendo uno dei 3 meno necessari il cambio rende circa 5 punti sopra la media del team, togliendo uno degli altri 3 circa 4 sotto. I piani sceglievano male: in 5 team su 8 facevano uscire anche uno dei 2 più importanti.
+  - *Limite*: chi è necessario lo giudica l'IA. Con quella del commit 770516c togliere Rillaboom rendeva +5,3 punti (media di 6 team, 60 partite Fast-Sim per versione); con lead pesati e supporti (`AI_V` 6) ne costa 4,7, Incineroar 9,2 (2 team, prima 2,5). Se cambia ancora l'IA, rimisurare.
+- **Ricerca nuova contro quella dell'ultimo commit** (8 top team mai usati per tarare, 2 avversari l'uno, 3 finalisti, 400 partite Fast-Sim per versione, stessa IA del commit 770516c):
+
+  | | Prima | Ora | Differenza (95%) |
+  |---|---|---|---|
+  | Guadagno del finalista migliore | +30,9 | +30,8 | -0,1 ± 10,2 |
+  | Guadagno medio dei 3 finalisti | +19,3 | +23,1 | +3,9 ± 6,6 |
+  | Sinergia media dei finalisti (posto 0-1) | 0,50 | 0,75 | +0,25 ± 0,17 |
+  | Finalisti con sinergia sotto la metà | 10 su 24 | 0 su 24 | |
+
+  Con Deep-Sim (250 partite per versione, ricerca nuova, IA coi lead pesati), 4 team: +37,6 / +30,0 / +1,6; +14,0 / +12,0 / +2,0; +24,4 / +16,0 / +13,6; +34,0 / +21,2 / +16,4 punti: 10 finalisti su 12 «Promettente». Regidrago passa spesso la selezione Fast-Sim e su uno dei team
+  poi non regge (+1,6): è il motivo per cui la verifica con Deep-Sim non si salta. Ricerca completa nella pagina con l'IA definitiva (2 avversari, 250 partite, 4 worker, PC occupato): 12 minuti, stime dopo 37 secondi.
+
+  Quindi: consigli più adatti al team a parità di vittorie, non cambi che vincono di più. La sinergia è misurata col metro che la ricerca nuova usa per scegliere: che quel metro abbia senso lo dice la prova sui top team qui sopra.
 - **Ferma**: finita la verifica il risultato arriva alla pagina con `env.checked`, prima delle flowchart: fermando dopo si perdono solo quelle.
 - **Limiti**: contano i set dei top team così come sono (niente mosse, strumenti o spread nuovi); le letture ignorano le mosse che costano il turno dopo (Hyper Beam);
   l'IA può usare i supporti peggio di un giocatore; il risultato vale solo per i team scelti.
@@ -796,7 +891,7 @@ le mosse, e vede un effetto solo se una di queste parti lo conta:
 | **Abilità** | immunità (Flash Fire, Water Absorb, Levitate dal motore, Soundproof, Bulletproof, Wind Rider), Mold Breaker anche sulle abilità difensive; abilità che cambiano tipo o potenza (Pixilate, Aerilate, Refrigerate, Dragonize, Liquid Voice, Normalize); Focus Sash e Sturdy; redirect di Lightning Rod / Storm Drain; Intimidate all'ingresso; meteo e velocità da abilità; Prankster, Gale Wings, Triage; Psychic Terrain contro la priorità; abilità della Mega nel piano; una Mega avversaria che megaevolve nel turno conta già come Mega negli attacchi, negli stati e nella minaccia (`MEGA_P`) | `ABILITY_IMMUNE`, `estimateRaw` (eventi del motore), `redirector`, `switchInValue`, `priorityOf`, `blockedByTerrain`, `wxBenefit` | Intimidate vale solo nei cambi, non al preview oltre `supportValue`; Unaware, Good as Gold, Armor Tail / Dazzling / Queenly Majesty contro la priorità solo dal motore (non nei punteggi) |
 | **Mega** | Mega o forma base ogni turno; al preview la migliore tra «megaevolve X» e «nessuna»; redirect perso con la Mega | `megaOf`, `megaGain`, `megaSlot`, `withMegas`, `withNoMega`, `shieldValue`, `shieldPreview` | velocità della Mega dal turno dopo (motore corretto, stime del primo turno sulla forma base) |
 | **Strategia del team** | piani da set: meteo con chi lo porta e chi ne approfitta, Trick Room, Tailwind, Aurora Veil in neve, perish trap; lead che avvia il piano; mossa del piano sempre tra i candidati; lead, back e Mega dai replay vinti e dai matchup segnati del giocatore contro un team simile (70% delle partite, `want`; dai matchup anche il piano) | `previewInfo`, `planBonus`, `chooseTeam`, `planTerm`, `PLAN_MOVES` | nessun piano per campi (Psychic/Grassy Surge solo +0,25 al preview), schermi (il setup c'è dal 25/12/2026); al team preview la scelta dei 4 usa ancora anche il bonus fisso di `wxBenefit` (`planBonus`), oltre ai matchup ricalcolati nel meteo |
-| **Mosse di stato** | Protect (minaccia, non due di fila), Fake Out, Follow Me / Rage Powder, Helping Hand, Encore, Substitute, Parting Shot, boost su di sé, meteo, cura; stati con le immunità del bersaglio (sonno 30, scottatura sui fisici, paralisi per la velocità, veleno 16); Wide / Quick Guard, schermi, Haze, Trick, Coaching, Taunt, Yawn con un valore proprio | `scoreStatus`, `statusBlocked`, `statusValue`, `guardValue`, `screenValue`, `hazeValue`, `trickValue`, `coachingValue`, `tauntValue`, Fake Out in `actionsFor` | punteggio generico ancora per Disable, Imprison, Fake Tears, Charm, Soak, Skill Swap, Psych Up, Leech Seed, Destiny Bond (1-4 set ciascuna); Encore non vede le mosse di stato non ancora usate; Trick con strumenti Choice scelta di rado (attaccanti forti) |
+| **Mosse di stato** | Protect (minaccia, non due di fila), Fake Out, Follow Me / Rage Powder, Helping Hand, Encore, Substitute, Parting Shot, boost su di sé, meteo, cura; stati con le immunità del bersaglio (sonno 30, scottatura sui fisici, paralisi per la velocità, veleno 16); Wide / Quick Guard, schermi, Haze, Trick, Coaching, Taunt, Yawn con un valore proprio | `scoreStatus`, `statusBlocked`, `statusValue`, `guardValue`, `screenValue`, `hazeValue`, `trickValue`, `coachingValue`, `tauntValue`, `partingValue`, `encoreValue`, al preview `jobsValue`, Fake Out in `actionsFor` | punteggio generico ancora per Disable, Imprison, Fake Tears, Charm, Soak, Skill Swap, Psych Up, Leech Seed, Destiny Bond (1-4 set ciascuna); Encore su Protect vale più di quanto veda la valutazione a due turni; Trick con strumenti Choice scelta di rado (attaccanti forti) |
 | **Effetti secondari** | stati, tentennamento, confusione, cali e aumenti al loro valore atteso | `secondaryValue`, `dropValue`, `secChance` | Throat Chop, Psychic Noise, effetti al contatto (Static, Flame Body, Poison Touch) e Stench solo dal motore; un solo esito per turno nella ricerca |
 | **Controllo del danno** | Protect contro i colpi forti e per prendere tempo (avversario KO a fine turno, Tailwind / Trick Room / meteo avversari; inutile se vado KO a fine turno); Wide Guard contro gli spread e Quick Guard contro la priorità degli avversari in campo; schermi per la categoria che gli avversari usano; redirect, Intimidate nei cambi, cambi difensivi; schermi e scottatura nella corsa ai danni (via `getDamage`) | `scoreStatus`, `stallValue`, `guardValue`, `screenValue`, `switchInValue`, `quickSwitches`, `evaluate` | gli schermi valgono solo per i Pokémon in campo, non per i turni seguenti né per chi è in panchina |
 | **Controllo della velocità** | Tailwind (avversari superati solo col doppio), Trick Room (media delle velocità), turni rimasti nella valutazione; Thunder Wave e paralisi per i confronti che cambiano; Icy Wind, Electroweb, Rock Tomb, Bulldoze per i confronti che cambiano (Covert Cloak, Clear Body, Defiant); Choice Scarf, abilità meteo; priorità; U-turn / Volt Switch / Flip Turn col valore del cambio | `scoreStatus`, `statusValue`, `dropValue`, `pivotValue`, `speedTerm`, `speedPlain`, `actsFirst`, `evaluate` | Scary Face e String Shot col punteggio generico (nessun set nei top team); il calo di velocità conta solo per i Pokémon in campo |

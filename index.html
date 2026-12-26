@@ -460,6 +460,10 @@ header.mt-head p{margin-inline:auto}
 @media (max-width:560px){.idea-go{grid-template-columns:auto minmax(0,1fr)}.idea-p{min-width:0;flex-wrap:wrap;max-width:76px}.idea-p .sp{width:38px;height:38px}.idea-s,.idea-v{grid-column:1/-1}.idea-v{grid-template-columns:minmax(0,1fr);gap:4px}.idea-v>span+i{margin-top:4px}}
 .opt-two{display:grid;grid-template-columns:1fr 1fr;min-width:0}.opt-two .art{min-width:0;overflow:hidden}.opt-two .types{display:none}.opt-two .art .sp{width:104px;height:104px;left:50%;right:auto;margin:auto 0;transform:translateX(-50%)}.opt-two .item,.opt-two .mg{transform:scale(.85)}
 .opt-road{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:#8fd0ff}.opt-road .fic{flex:none}
+.opt-hole{padding:5px 8px;border:1px solid var(--warn);border-radius:4px;background:var(--warn-bg);color:var(--warn);font-size:12.5px;line-height:1.3}.opt-hole b{font-weight:700}
+.opt-bal{display:grid;gap:8px}.opt-br{display:grid;grid-template-columns:170px minmax(0,1fr);gap:4px 12px;align-items:center}.opt-br>b{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}.opt-br>b .sp{width:36px;height:36px;flex:none}.opt-bv{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:var(--ink2)}
+.opt-bc{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:2px 9px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);font-size:13px}.opt-bc .sp{width:28px;height:28px}.opt-bc i{font-style:normal;font-weight:700}.opt-bc.up{border-color:#2e7d32}.opt-bc.dn{border-color:var(--warn);background:var(--warn-bg);color:var(--warn)}
+@media (max-width:560px){.opt-br{grid-template-columns:minmax(0,1fr)}}
 .opt-sub{font-size:12.5px;color:#9aa6bb;margin-top:-3px}
 .opt-bar{position:relative;height:8px;background:#2a384c;transform:skewX(-20deg)}.opt-bar i{position:absolute;top:0;bottom:0;left:0}.opt-bar .now{background:var(--accent)}.opt-bar .was{width:3px;top:-3px;bottom:-3px;background:#fff}
 .pk .opt-k:not(.k-ok):not(.k-maybe):not(.k-part){background:#2a384c;color:#c4cedb}
@@ -2951,7 +2955,7 @@ var READY=Promise.all([
   }
   /* matchup vecchio: tenuto dopo l'avviso, o salvato con un team diverso da quello salvato ora */
   /* versione dell'IA del simulatore: va aumentata a ogni cambio di ai.js che sposta i risultati, così i matchup salvati prima lo dicono */
-  var AI_V=5,AI_V2_AT=1798076361000; /* 5 = Floette sempre Mega, 4 = la Mega la decide il piano, 3 = mosse di setup (25/12/2026); 2 = piano partita, online dal 24/12/2026: i matchup salvati prima di AI_V si riconoscono dalla data */
+  var AI_V=6,AI_V2_AT=1798076361000; /* 6 = lead pesati sui lead avversari più probabili e supporti: Parting Shot, Encore, scelta dei 4 (26/12/2026), 5 = Floette sempre Mega, 4 = la Mega la decide il piano, 3 = mosse di setup (25/12/2026); 2 = piano partita, online dal 24/12/2026: i matchup salvati prima di AI_V si riconoscono dalla data */
   function textSig(s){for(var h=5381,i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h.toString(36)}
   /* cosa è cambiato da quando è stato giocato: l'IA, o le spread che la pagina dà a quell'avversario (firma del suo testo, `os`) */
   function muStale(rec){
@@ -3334,7 +3338,7 @@ var READY=Promise.all([
       if(OPT.run!==run)return;
       var P=advPool(),txt=me.text.split('\n\n'),opps=recs.map(function(r){var op=simOpp(muOppOf(r).e.t);return {name:r.item.name,ids:op.ids,text:op.text,pick:r.ofixed?r.ofixed.map(function(id){return op.ids.indexOf(id)}):null}});
       var x={team:me.ids.map(function(id,i){return {id:id,base:baseId(id),mega:isMegaId(id),item:team.filter(function(q){return q.s===id})[0].item||'',text:txt[i]}}),locked:me.ids.map(function(id,i){return lock[id]?i:-1}).filter(function(i){return i>-1}),
-        opps:opps.map(function(o){return {name:o.name,text:o.text,pick:o.pick&&o.pick.indexOf(-1)<0?o.pick:null}}),pool:P.pool,metaTeams:P.teams,games:OPT.n};
+        opps:opps.map(function(o){return {name:o.name,text:o.text,pick:o.pick&&o.pick.indexOf(-1)<0?o.pick:null}}),pool:P.pool,metaTeams:P.teams,threats:VGCAdvisor.threatsOf(META.usage,P.pool),games:OPT.n};
       var bad=VGCAdvisor.check(x);if(bad)throw bad;
       var keep=function(r,part){return {sig:JSON.stringify(team0),at:Date.now(),part:part,games:OPT.n,meta:META.updated,ai:AI_V,me:me.ids,opps:opps.map(function(o){return {name:o.name,ids:o.ids,pick:!!o.pick}}),r:optSlim(r,part)}},team0=clone(sv.sets);
       return VGCAdvisor.search(x,{flows:true,run:function(jobs,on){return optRun(run,jobs,on)},phase:function(k,n,t){run.k=k;run.phase=n;run.tot=t;run.done=0;optProg()},games:function(d){run.done=d;optProg()},
@@ -3345,7 +3349,7 @@ var READY=Promise.all([
   /* solo ciò che le schede mostrano: niente testi dei set, niente letture dei candidati scartati */
   function optSlim(r,part){
     var slim=function(s){return {id:s.id,item:s.item,o:s.o}},tip=function(t){return Object.assign({},t,{set:slim(t.set),more:t.more&&Object.assign({},t.more,{set:slim(t.more.set)}),plans:undefined,alts:undefined})},key=optSame;
-    return JSON.parse(JSON.stringify({mode:r.mode,games:r.games,crashed:r.crashed,played:r.played,reads:r.reads.map(function(q){return {me:q.me,he:q.he,probs:q.probs,ans:q.ans}}),diag:r.diag,base:r.base,fall:r.fall,obvious:r.obvious&&{id:r.obvious.id,shared:r.obvious.shared,more:r.obvious2&&r.obvious2.id},cands:(r.first||[]).filter(function(c){return !(r.tried||[]).some(function(t){return key(c,t)})}).map(tip),tried:(r.tried||[]).filter(function(t){return t.kind==='no'}).map(tip),tips:r.tips&&r.tips.map(tip)}));
+    return JSON.parse(JSON.stringify({mode:r.mode,games:r.games,crashed:r.crashed,played:r.played,reads:r.reads.map(function(q){return {me:q.me,he:q.he,probs:q.probs,ans:q.ans}}),diag:r.diag,build:r.build,base:r.base,fall:r.fall,obvious:r.obvious&&{id:r.obvious.id,shared:r.obvious.shared,more:r.obvious2&&r.obvious2.id},cands:(r.first||[]).filter(function(c){return !(r.tried||[]).some(function(t){return key(c,t)})}).map(tip),tried:(r.tried||[]).filter(function(t){return t.kind==='no'}).map(tip),tips:r.tips&&r.tips.map(tip)}));
   }
   /* un cambio può essere una coppia: t.more è il secondo, con out, set, duels e old come il primo */
   function optParts(t){return t.more?[t,t.more]:[t]}
@@ -3449,9 +3453,11 @@ var READY=Promise.all([
     var L=SETS?optList():[],lock=OPT.lock[tid]=OPT.lock[tid]||{},n=team.filter(function(q){return S(q.s)}).length,busy=simBusy(),h=el('div','card-head'),hw=el('div');
     hw.append(el('h2','','Ottimizzazione'),el('p','','Uno o due cambi di Pokémon contro i team che ti danno problemi.'));
     var inf=el('details','info'),dd=el('div');inf.append(el('summary','','Come funziona'),dd);
-    ['Legge i piani partita tuoi e dei team scelti e trova i problemi: chi chiude la partita per loro, cosa il tuo piano non toglie, quale Pokémon chiave ti cade presto. Poi cerca, tra i set dei top team, chi li risolve, chi fa core con i tuoi e chi porta un piano nuovo. Con due posti liberi o sbloccati prova anche le coppie che giocano insieme nei top team.',
-     'I primi cambi che vedi sono stime. Le partite li mettono alla prova: prima tutti con Fast-Sim, poi i tre migliori con Deep-Sim, contro il tuo team di adesso e su partite mai usate prima. Il numero scelto in «Partite di verifica» vale per ogni cambio e si divide tra gli avversari: 250 contro 5 team sono 50 partite contro ciascuno. Le stesse partite le gioca anche il tuo team, per il confronto: con 3 cambi il totale è 250 × 4 = 1000.',
+    ['Legge i piani partita tuoi e dei team scelti e trova i problemi: chi chiude la partita per loro, cosa il tuo piano non toglie, quale Pokémon chiave ti cade presto. Poi cerca, tra i set dei top team, chi li risolve, chi lavora bene con i tuoi, chi porta un piano nuovo, un ruolo che ti manca o la resistenza a una debolezza comune. Chi può uscire lo decidono le partite: gioca il tuo team senza ciascun Pokémon non bloccato e tiene i tre di cui fa più a meno. Con due posti liberi o sbloccati prova anche le coppie che giocano insieme nei top team.',
+     'I primi cambi che vedi sono stime. Le partite li mettono alla prova: prima tutti con Fast-Sim, con sempre più partite per chi resta, poi i tre migliori con Deep-Sim, contro il tuo team di adesso e su partite mai usate prima. Il numero scelto in «Partite di verifica» vale per ogni cambio e si divide tra gli avversari: 250 contro 5 team sono 50 partite contro ciascuno. Le stesse partite le gioca anche il tuo team, per il confronto: con 3 cambi il totale è 250 × 4 = 1000.',
      '«Promettente»: il guadagno supera il margine di errore. «Segnale debole»: è favorevole, ma può essere un caso. «Utile in»: in totale non cambia molto, ma contro quei team migliora in modo netto. Il guadagno mostrato può essere più alto di quello vero. «Non portarlo» vuol dire che in quel matchup bastano gli altri: il cambio può valere lo stesso, per gli altri team. Danni e scontri uno contro uno sono stime. Con più partite il margine si riduce, ma la ricerca dura di più.',
+     'La sinergia si legge dai set, non da quanto due Pokémon si vedono insieme: chi resiste ai tipi che l’altro soffre, chi batte ciò che lo batte, chi gli dà meteo, terreno o velocità, chi lo protegge mentre usa il setup; contano anche gli intralci, come due meteo diversi. Il giudizio confronta il Pokémon con tutte le alternative per quel posto. È una stima: la classifica finale la fanno le partite.',
+     'Il «Bilancio» dice che cosa guadagna e che cosa perde il team: ruoli, debolezze comuni e risposte ai Pokémon usati in almeno il 10% dei team. «Apre un buco» vuol dire che contro uno dei più usati, dal 20% in su, ti resta una sola risposta o nessuna: è un avviso, il cambio non viene scartato per questo.',
      'Sono partite tra due IA, non tra giocatori, e valgono solo per i team scelti. L’IA può usare i Pokémon di supporto peggio di te.'].forEach(function(t){dd.appendChild(el('p','',t))});
     h.append(hw,inf);box.appendChild(h);
     {
@@ -3492,6 +3498,57 @@ var READY=Promise.all([
     var sets=JSON.parse(R.sig),go=optOuts(t),rest=sets.filter(function(q){return go.indexOf(q.s)<0}).concat(optParts(t).map(function(q){return q.set.o})),L=[],has=function(m){return rest.some(function(q){return q.mv.indexOf(m)>-1})};
     sets.forEach(function(q){if(go.indexOf(q.s)<0)return;OPT_TOOLS.forEach(function(m){if(q.mv.indexOf(m)>-1&&!has(m))L.push([mvName(m),q.s])});if(q.ab==='Intimidate'&&!rest.some(function(z){return z.ab==='Intimidate'}))L.push(['Intimidate',q.s])});return L;
   }
+  /* com'è costruito il team (build e balance in advisor.js): ruoli, debolezze comuni, risposte ai Pokémon più usati. Le ricerche salvate prima non hanno questi dati */
+  var ROLE_IT={pivot:'pivot',guard:'riduzione dei danni',disrupt:'disturbo',boost:'aiuto ai danni',speed:'controllo della velocità',setup:'setup',weather:'meteo',terrain:'terreno'};
+  function ansTxt(n){return n?'una sola risposta':'nessuna risposta'}
+  function optRow(l,kids){var r=el('div','opt-br'),v=el('span','opt-bv');v.append.apply(v,kids);r.append(el('b','',l),v);return r}
+  function optChip(c,sign,kid){var x=el('span','opt-bc '+c);if(sign)x.appendChild(el('i','',sign));x.append(kid);return x}
+  function optFoeChip(c,m,txt){var x=el('span','opt-bc '+c);x.append(sprById(m.id,''),document.createTextNode(nameOf(m.id)+' '+txt));x.title='Nel '+m.u+'% dei team';return x}
+  function optBal(R,t){
+    var b=t.bal,w=el('div','opt-bal'),L=[],tx=function(s){return document.createTextNode(s)};
+    L=b.plus.map(function(r){return optChip('up','+',tx(ROLE_IT[r]))}).concat(b.minus.map(function(r){return optChip('dn','−',tx(ROLE_IT[r]))}));if(L.length)w.appendChild(optRow('Ruoli',L));
+    L=b.weakOut.map(function(y){return optChip('up','coperta',tbox(y,'tp'))}).concat(b.weakIn.map(function(y){return optChip('dn','nuova',tbox(y,'tp'))}));if(L.length)w.appendChild(optRow('Debolezze comuni',L));
+    var arr=function(m){return m.was+' → '+m.now};L=b.drops.map(function(m){return optFoeChip('dn',m,arr(m))}).concat(b.better.map(function(m){return optFoeChip('up',m,arr(m))}));if(L.length)w.appendChild(optRow('Risposte ai più usati',L));
+    /* ciò che il cambio non risolve: chi chiude per i team scelti, i più usati, ruoli e debolezze */
+    L=[];var seen={};R.r.reads.forEach(function(q,o){q.probs.forEach(function(p){if(p.t!=='closer'||p.by.length||p.two||t.fixes.some(function(f){return f.o===o&&f.foe===p.foe}))return;var id=namer(R.opps[o].ids)(p.foe);if(!seen[id]){seen[id]=1;var x=el('span','opt-bc');x.append(sprById(id,''),tx(nameOf(id)+(R.opps.length>1?' di '+optName(R,o):'')));L.push(x)}})});
+    b.open.slice().sort(function(x,y){return x.now-y.now||y.u-x.u}).forEach(function(m){if(!seen[m.id])L.push(optFoeChip('',m,m.now?'1 risposta':'0 risposte'))});
+    L=b.missing.map(function(r){return optChip('','',tx('manca '+ROLE_IT[r]))}).concat(b.weak.filter(function(y){return b.weakIn.indexOf(y.t)<0}).map(function(y){return optChip('','debole a',tbox(y.t,'tp'))}),L);
+    w.appendChild(optRow('Resta scoperto',L.length?L:[tx('Niente di evidente')]));
+    return w;
+  }
+  /* sinergia: come il nuovo e i compagni lavorano insieme, letta dai set (bond in advisor.js). l.from aiuta, o intralcia, l.to. Le ricerche salvate prima non la hanno */
+  function synWord(p){return p>=.85?'Sinergia forte':p>=.65?'Sinergia buona':'Sinergia normale'}
+  function synChip(l,ins){
+    var me=ins.indexOf(l.from)>-1,tx=function(s){return document.createTextNode(s)},k=l.k,d=l.d,box=function(a){var f=document.createDocumentFragment();a.slice(0,4).forEach(function(y){f.appendChild(tbox(y,'tp'))});return f},cond=function(c){return condName(c).replace(/^(il|la) /,'')},c;
+    if(k==='types')return optChip('up',me?'gli copre':'da lui: copre',box(d));
+    if(k==='checks'){c=optChip('up',me?'batte per lui':'da lui: batte',tx(''));d.forEach(function(id){var g=sprById(id,'');g.title=nameOf(id);g.alt=nameOf(id);c.appendChild(g)});return c}
+    if(k==='draw')return optChip('up',me?'attira per lui':'da lui: attira',box([d]));
+    if(k==='weather')return optChip('up','',tx((me?'gli porta ':'da lui: ')+cond(d)));
+    if(k==='terrain')return optChip('up','',tx('terreno per '+(TY[d]?'le mosse '+TY[d][0]:/seed$/.test(d)?'il suo Seed':mvName(d))));
+    if(k==='trap')return optChip('up','',tx('Shadow Tag e Perish Song'));
+    if(k==='speed')return optChip('up','',tx(mvName(d)+(me?' lo rende più veloce':' per muovere prima')));
+    if(k==='cover')return optChip('up','',tx(mvName(d[0])+' mentre usa '+(d[1]==='setup'?'il setup':mvName(d[1]))));
+    if(k==='shield')return optChip('up','',tx((d==='intimidate'?'Intimidate':mvName(d))+' lo protegge'));
+    var W={wxClash:'meteo diversi',terClash:'terreni diversi',damp:function(){return cond(d[0])+' indebolisce le mosse '+TY[d[1]][0]},prio:function(){return 'Psychic Terrain blocca '+mvName(d)},sleep:function(){return 'il terreno blocca '+mvName(d)},hit:function(){return mvName(d)+' colpisce il compagno'},rod:function(){return 'attira '+mvName(d)+' del compagno'}}[k];
+    return W?optChip('dn','',tx(typeof W==='string'?W:W())):null;
+  }
+  function optSyn(R,t){
+    var ins=optIns(t),w=el('div','opt-bal'),by={},M=[];
+    t.syn.links.forEach(function(l){var m=ins.indexOf(l.from)>-1?l.to:l.from;if(ins.length>1&&ins.indexOf(l.from)>-1&&ins.indexOf(l.to)>-1)m='';if(!by[m]){by[m]=[];M.push(m)}by[m].push(l)});
+    var sum=function(m){return by[m].reduce(function(s,l){return s+l.w},0)},row=function(m){var good=by[m].filter(function(l){return l.w>=.35}).slice(0,3),bad=by[m].filter(function(l){return l.w<=-.5}),K=good.concat(bad).map(function(l){var c=synChip(l,ins);if(c&&!m){var g=sprById(l.from,'');g.title=nameOf(l.from);c.insertBefore(g,c.firstChild)}return c}).filter(Boolean);if(!K.length)return null;
+      var r=optRow('',K),b=r.firstChild;if(m)b.append(sprById(m,''),document.createTextNode(nameOf(m)));else b.textContent='Tra loro due';return r};
+    M.sort(function(a,b){return (b==='')-(a==='')||sum(b)-sum(a)});
+    var L=M.map(row).filter(Boolean);L.slice(0,3).forEach(function(r){w.appendChild(r)});
+    if(L.length>3){var d=el('details','info');d.appendChild(el('summary','','Altri '+(L.length-3)));L.slice(3).forEach(function(r){d.appendChild(r)});w.appendChild(d)}
+    return L.length?w:null;
+  }
+  /* il team di adesso, nelle stesse voci: per «Dove rischi» */
+  function buildRisks(R){
+    var b=R.r.build,L=[];if(!b)return L;
+    b.missing.forEach(function(r){L.push('Nel team manca: '+ROLE_IT[r]+'.')});
+    b.weak.forEach(function(w){L.push(w.by.length+' Pokémon deboli a '+TY[w.t][0]+(w.res?', uno solo resiste.':', nessuno resiste.'))});
+    return L;
+  }
   function fsign(v){return (v>=0?'+':'−')+Math.abs(Math.round(v))}
   /* Scheda di un cambio: ruolo e piano in ogni matchup, dal worker (role e duels in advisor.js). T = { q, ids, plan, four }: gli stessi dati della scheda del matchup */
   function optT(R,t,o){
@@ -3525,7 +3582,8 @@ var READY=Promise.all([
     /* perché perdi oggi */
     var P=[];r.reads.forEach(function(q,o){q.probs.forEach(function(p){if(p.t!=='weak')P.push({s:p.sev+(100-(r.base?r.base.by[o]:r.diag.by[o]))/100,id:namer(R.opps[o].ids)(p.foe),t:optWho(R,o)+probTxt(p,optNames(R,o))})})});P.sort(function(a,b){return b.s-a.s});
     var F=r.base?r.fall:r.diag.fall;if(F){var f0=namer(R.me)(F.sp);P.splice(Math.min(1,P.length),0,{id:f0,t:nameOf(f0)+' cade entro il secondo turno in '+F.early+' sconfitte su '+F.loss+' tra quelle in cui il piano era su di lui.'})}
-    if(P.length){var d=el('details','info'),u=el('ul','opt-risk');d.append(el('summary','','Dove rischi col team di adesso'),u);P.slice(0,6).forEach(function(p){var li=el('li');li.append(sprById(p.id,''),el('span','',p.t));u.appendChild(li)});w.appendChild(d)}
+    var own=buildRisks(R);
+    if(P.length||own.length){var d=el('details','info'),u=el('ul','opt-risk');d.append(el('summary','','Dove rischi col team di adesso'),u);P.slice(0,6).forEach(function(p){var li=el('li');li.append(sprById(p.id,''),el('span','',p.t));u.appendChild(li)});own.forEach(function(x){var li=el('li','',x);u.appendChild(li)});w.appendChild(d)}
     return w;
   }
   /* quadrato di un cambio. init = consiglio iniziale (stima); a ricerca finita porta com'è andato nelle partite */
@@ -3546,6 +3604,8 @@ var READY=Promise.all([
     if(t.road){var rd=el('div','opt-road');rd.append(ficon('st'),el('span','','Piano nuovo: '+roadTxt(t)));bd.insertBefore(rd,bd.firstChild.nextSibling.nextSibling)}
     if(done){var q=t,tr=el('div','opt-bar'),a=el('i','now'),z=el('i','was');a.style.width=q.wr+'%';z.style.left=q.base+'%';tr.append(a,z);tr.setAttribute('aria-hidden','true');bd.appendChild(tr)}
     if(init&&!R.part&&t.sel)bd.appendChild(el('div','opt-sub','Fuori in selezione: '+Math.round(t.sel.wr)+'% in '+t.sel.n+' partite Fast-Sim'));
+    if(t.syn)bd.appendChild(el('div','opt-sub',synWord(t.syn.p)+' col team'));
+    if(t.bal&&t.bal.holes.length){var hl=el('div','opt-hole');hl.append(el('b','','Apre un buco'),document.createTextNode(' '+andList(t.bal.holes.slice(0,2).map(function(h){return nameOf(h.id)}))+(t.bal.holes.length>2?' e altri '+(t.bal.holes.length-2):'')));bd.appendChild(hl)}
     var go=optOuts(t);
     if(go.length){var o=el('div','opt-out');o.appendChild(el('span','','al posto di'));go.forEach(function(id){o.append(sprById(id,''),el('b','',title(S(id))))});bd.appendChild(o)}else bd.appendChild(el('div','opt-out',t.more?'nei due posti liberi':'nel posto libero'));
     if(known.length>1){var ul=el('ul','opt-use');sh.forEach(function(v,i){if(v==null)return;var b=done&&t.byOpp.filter(function(z){return z.o===i})[0],k=optTag(v),li=el('li','u-'+(b?b.up?'in':b.wr-b.base<=-8?'some':'out':k));
@@ -3558,6 +3618,15 @@ var READY=Promise.all([
     var id0=t.set.id,ins=optIns(t),two=ins.length>1,K=R.opps.length,vs=function(o){return K>1?'vs '+optName(R,o):''},j=function(a){return a.filter(Boolean).join(' · ')},out=[],bad=[],seen={},on=function(o){return !TT[o]||TT[o].share>=.2};
     var hit=function(d){return d[1]+' '+Math.min(d[2],100)+'%'};
     if(t.road)out.push({w:-2,id:(optParts(t).filter(function(q){return optSets(q.set.o,t.road)})[0]||t).set.id,t:'Piano nuovo: '+roadTxt(t),s:'oggi nessuno dei tuoi lo può dare'});
+    /* com'è costruito il team: ruolo che mancava, debolezza coperta, supporti già presenti; il buco nel meta si dice sempre, ma non toglie il cambio */
+    if(t.bal){
+      var gap=(R.r.build||{missing:[]}).missing.filter(function(r){return t.bal.plus.indexOf(r)>-1}),usd=function(h){return 'prima '+h.was+' · nel '+h.u+'% dei team'};
+      if(gap.length&&!(t.road&&gap.join()==='speed'))out.push({w:-.5,id:id0,t:'Porta '+andList(gap.map(function(r){return ROLE_IT[r]})),s:'al team mancava'});
+      if(t.bal.weakOut.length)out.push({w:.8,id:id0,t:'Copre la debolezza a '+andList(t.bal.weakOut.map(function(y){return TY[y][0]})),s:'comune a più Pokémon del team'});
+      t.bal.holes.forEach(function(h){bad.push({w:-1,id:h.id,t:cap1(ansTxt(h.now))+' a '+nameOf(h.id),s:usd(h)})});
+      if(t.bal.weakIn.length)bad.push({w:.4,id:id0,t:'Nuova debolezza a '+andList(t.bal.weakIn.map(function(y){return TY[y][0]})),s:'comune a più Pokémon del team'});
+    }
+    if(t.shares)out.push({w:.6,id:namer(R.me)(t.shares[0][1]),t:'Usa supporti che hai già',s:andList(t.shares.map(function(q){return condName(q[0]).replace(/^(il|la) /,'')+' di '+nameOf(namer(R.me)(q[1]))}))});
     if(t.core)out.push({w:-1,id:two?t.more.set.id:t.core.with,t:two?'Core dei top team':'Core con '+nameOf(t.core.with),s:'insieme in '+t.core.n+' top team'});
     t.fixes.forEach(function(p){var id=namer(R.opps[p.o].ids)(p.foe),d=p.t==='cond'?null:duelOf(t,p.o,id,R.opps[p.o].ids);seen[p.o+id]=1;
       out.push({w:on(p.o)?0:3,id:id,t:p.t==='closer'?'Batte chi chiude per lui':p.t==='open'?'Toglie chi ferma il tuo piano':'Ferma '+condName(p.cond),s:j([d&&hit(d),p.how&&'con '+PSPD[p.how],vs(p.o)])})});
@@ -3578,7 +3647,7 @@ var READY=Promise.all([
         else if(was)bad.push({w:2,id:e,t:'Non batte '+nameOf(e),s:j([nameOf(P.out)+' sì',vs(o)])});
       })})});
     var F=R.r.base?R.r.fall:R.r.diag.fall;if(t.way==='guard'&&F&&optOuts(t).map(baseId).indexOf(baseId(namer(R.me)(F.sp)))<0)out.push({w:1.2,id:namer(R.me)(F.sp),t:'Copre '+nameOf(namer(R.me)(F.sp)),s:'che cade presto'});
-    if(t.way==='mate'&&t.seen>=5&&!t.core)out.push({w:1.2,id:id0,t:'Va d’accordo col team',s:'con almeno 2 dei tuoi in '+t.seen+' top team'});
+    if(t.way==='mate'&&t.seen>=5&&!t.core&&!t.syn)out.push({w:1.2,id:id0,t:'Va d’accordo col team',s:'con almeno 2 dei tuoi in '+t.seen+' top team'});
     if(!TT.some(function(T){return !T||T.share>=.2}))bad.push({w:0,id:id0,t:'L’IA non lo porta quasi mai',s:R.part?'stima debole':'il guadagno può essere un caso'});
     else if(!out.length&&t.kind!=='obvious')out.push({w:0,id:id0,t:'Nessun motivo chiaro dai piani',s:R.part?'decidono le partite':'lo dicono le partite'});
     optLost(R,t).forEach(function(m){bad.push({w:0,id:m[1],t:'Perdi '+m[0],s:'lo aveva '+nameOf(m[1])})});
@@ -3617,6 +3686,8 @@ var READY=Promise.all([
     var f=optFacts(R,t,TT);
     if(f[0].length){c.appendChild(el('h5','','Perché '+nw));c.appendChild(optTiles(f[0],'good'))}
     if(f[1].length){c.appendChild(el('h5','','Attenzione'));c.appendChild(optTiles(f[1],'warn'))}
+    if(t.syn){var sy=optSyn(R,t);if(sy){c.appendChild(el('h5','',synWord(t.syn.p)+' col team'));c.appendChild(sy)}}
+    if(t.bal){c.appendChild(el('h5','','Bilancio'));c.appendChild(optBal(R,t));c.appendChild(el('span','fs','Risposte: quanti dei tuoi lo battono uno contro uno, stima. 3 a favore, 2 alla pari, 1 o meno è un buco.'))}
     if(TT.some(Boolean)){
       c.appendChild(el('h5','','Il nuovo piano'));var pane=el('div','opt-plan'),seg=el('div','opt-vs'),show=function(o){OPT.opp=o;pane.textContent='';[].forEach.call(seg.children,function(y){y.setAttribute('aria-pressed',String(+y.dataset.o===o))});pane.appendChild(optPlan(R,t,o,TT[o]))};
       TT.forEach(function(T,o){if(!T)return;var y=el('button','opt-vb'),k=optTag(T.share),by=t.byOpp&&t.byOpp.filter(function(q){return q.o===o})[0];y.type='button';y.dataset.o=o;var mi=el('span','mini');T.four[1].lead.concat(T.four[1].back).forEach(function(id){mi.appendChild(sprById(id,''))});

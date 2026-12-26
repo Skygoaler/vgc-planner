@@ -38,6 +38,28 @@ function planAtChoice(b, side, parts, m) {
   const best = BEST.get(b);
   if (!best[side.n]) best[side.n] = side.pokemon.slice().sort((p, q) => exports.AI.matchup(b, q, side.foe.pokemon) - exports.AI.matchup(b, p, side.foe.pokemon))[0];
 }
+// Parting Shot: how hard the target hits my two on the field (its best hit, share of HP) and whether its ability turns the drops
+// against me; does the user leave a KO. Encore: on which kind of move (Protect, another status move, an attack that does less / more
+// than 30% to my best target).
+const topHit = (b, f, p) => Math.max(0, ...f.moveSlots.map(q => b.dex.moves.get(q.id)).filter(x => x.category !== 'Status' && (x.id !== 'fakeout' || !f.activeMoveActions))
+  .map(x => exports.AI.estimate(b, f, p, x.id, x.target === 'allAdjacentFoes' || x.target === 'allAdjacent')));
+function supportUse(b, side, me, t, id, m) {
+  if (!alive(t) || !exports.AI) return;
+  const mine = side.active.filter(alive), hit = p => topHit(b, t, p) / p.hp;
+  if (id === 'partingshot') {
+    if (['defiant', 'competitive', 'contrary'].includes(t.ability)) inc(m, 'ps:gift');
+    if (side.pokemon.some(p => alive(p) && !p.isActive)) inc(m, 'ps:bench');
+    const h = Math.max(...mine.map(hit));
+    inc(m, 'ps:' + (h >= 0.5 ? 'strong' : h >= 0.25 ? 'medium' : 'weak'));
+    if (side.foe.active.filter(alive).some(f => topHit(b, f, me) >= me.hp)) inc(m, 'ps:danger');
+    return;
+  }
+  const lm = t.lastMove && b.dex.moves.get(t.lastMove.id);
+  if (!lm) return inc(m, 'enc:none');
+  if (lm.category === 'Status') return inc(m, PROT.has(lm.id) ? 'enc:protect' : 'enc:status');
+  const x = Math.max(...mine.map(p => exports.AI.estimate(b, t, p, lm.id, false) / p.hp));
+  inc(m, 'enc:' + (x < 0.3 ? 'weak' : 'strong'));
+}
 exports.atChoice = function (b, side, choice, m) {
   const parts = choice.split(',').map(s => s.trim());
   planAtChoice(b, side, parts, m);
@@ -61,6 +83,7 @@ exports.atChoice = function (b, side, choice, m) {
     if (['icywind','electroweb','rocktomb','bulldoze'].includes(d.id) && !b.field.pseudoWeather.trickroom) { const sp = p => p.getStat('spe', false, false); const mine = side.active.filter(alive); const tg = (d.target === 'allAdjacentFoes' || d.target === 'allAdjacent') ? foes : (r[2] && +r[2] > 0 ? [side.foe.active[+r[2] - 1]].filter(alive) : []); const n = tg.reduce((t, f) => t + mine.filter(p => sp(f) > sp(p) && sp(f) * 2 / 3 < sp(p)).length, 0); inc(m, 'spd:' + (n ? 'turns' : 'none')); }
     if (d.id === 'haze') inc(m, 'haze:' + (foes.some(f => Object.values(f.boosts).some(v => v > 0)) ? 'foeBoost' : 'none'));
     if (d.id === 'wideguard') inc(m, 'wg:' + (foes.some(f => f.moveSlots.some(s => { const x = b.dex.moves.get(s.id); return x.category !== 'Status' && s.pp > 0 && (x.target === 'allAdjacentFoes' || x.target === 'allAdjacent'); })) ? 'foeSpread' : 'noSpread'));
+    if ((d.id === 'partingshot' || d.id === 'encore') && r[2] && +r[2] > 0) supportUse(b, side, me, side.foe.active[+r[2] - 1], d.id, m);
     if (d.id === 'quickguard') inc(m, 'qg:' + (foes.some(f => f.moveSlots.some(s => { const x = b.dex.moves.get(s.id); return x.category !== 'Status' && s.pp > 0 && x.priority > 0 && (x.id !== 'fakeout' || f.activeMoveActions === 0); })) ? 'foePrio' : 'noPrio'));
   });
   // weather setters by ability switched in while their weather is not up
@@ -91,6 +114,8 @@ exports.atChoice = function (b, side, choice, m) {
     if (has('wideguard') && foes.some(f => f.moveSlots.some(s => { const x = b.dex.moves.get(s.id); return x.category !== 'Status' && s.pp > 0 && x.basePower >= 60 && (x.target === 'allAdjacentFoes' || x.target === 'allAdjacent'); }))) inc(m, 'opp:wg');
     if (has('quickguard') && foes.some(f => f.moveSlots.some(s => { const x = b.dex.moves.get(s.id); return x.category !== 'Status' && s.pp > 0 && x.priority > 0 && (x.id !== 'fakeout' || f.activeMoveActions === 0); }))) inc(m, 'opp:qg');
     if (has('quickguard')) inc(m, 'has:qg');
+    if (has('partingshot')) inc(m, side.pokemon.some(p => alive(p) && !p.isActive) ? 'opp:psBench' : 'opp:psNoBench');
+    if (has('encore') && foes.some(f => f.lastMove)) inc(m, 'opp:encore');
     if (has('haze') && foes.some(f => Object.values(f.boosts).some(v => v > 0))) inc(m, 'opp:haze');
     if (has('trick')) inc(m, 'has:trick:' + me.item);
   });
@@ -117,6 +142,10 @@ exports.atEnd = function (b, labels, M) {
       if (/^\|(move|turn|upkeep|switch|cant|$)/.test(l) && !l.startsWith('|-')) break;
       if (d.category === 'Status' && WASTE.test(l)) wasted = true;
       if ((id === 'wideguard' || id === 'quickguard') && l.startsWith('|-activate|') && /Wide Guard|Quick Guard/.test(l)) blocked++;
+    }
+    if (id === 'partingshot') { // did the user leave?
+      let k = i + 1; while (k < log.length && !/^\|(move|turn|upkeep|cant|switch)\|/.test(log[k])) k++;
+      inc(m, /^\|switch\|/.test(log[k] || '') && log[k].includes('Parting Shot') ? 'ps:left' : 'ps:stayed');
     }
     if (wasted) { inc(m, 'w:' + id); if (process.env.DBG === id) console.log(log.slice(0, i + 2).filter(l => /Tailwind|\|turn\||Salamence/.test(l)).slice(-14).join('\n') + '\n---'); }
   }
