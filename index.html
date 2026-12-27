@@ -1602,7 +1602,7 @@ var READY=Promise.all([
      savedJSON = la lista com'è salvata; il salvataggio scrive tutta la lista. */
   /* primo avvio: un solo team vuoto, nessun team di esempio */
   var teams=[{id:'t1',name:'',sets:[]}],active=0;
-  var team=teams[0].sets,tname='',savedJSON=JSON.stringify(teams),sel=-1;
+  var team=teams[0].sets,tname='',savedJSON=JSON.stringify(teams),sel=-1,NEW=-2;
   var store={kind:'wait',db:null},saving=false,lastCalc=null,calcs={},LS='vgc-teams-v1',LS_OLD='vgc-team-v1',LS_ACT='vgc-team-active';
   var RL={3:'Molto sfavorevole',2:'Sfavorevole',1:'Equilibrato',0:'Favorevole'};   /* etichette dalla percentuale di vittoria simulata: sotto 35%, 45%, 55% */
   function clone(x){return JSON.parse(JSON.stringify(x))}
@@ -1709,19 +1709,20 @@ var READY=Promise.all([
       a.appendChild(el('span','plus','+'));a.onclick=addMember;g.appendChild(a);
     }
   }
-  /* nuovo membro: il Pokémon più usato del meta che non è già nel team (niente Mega, per non averne due); poi si sceglie nell'editor */
+  /* nuovo membro: si apre l'editor vuoto (sel = NEW) e il Pokémon entra nel team solo quando è stato scelto.
+     Prima si inseriva subito il più usato del meta: se il nome scritto non era confermato restava quello, e si salvava */
   function addMember(){
     if(team.length>=6)return;
-    var have={};team.forEach(function(x){have[x.s]=1});
-    var pool=(META&&META.usage||[]).map(function(u){return u.id}).concat(Object.keys(D.species));
-    var id=null;pool.some(function(k){var s=S(k);if(s&&!have[k]&&!isMega(s)){id=k;return true}});
-    if(!id)return;
-    var s=S(id);
-    team.push({s:id,item:'',ab:abOptions(s)[0]||'',nat:'Hardy',sp:[0,0,0,0,0,0],mv:['','','','']});
-    select(team.length-1);renderTeam();
-    var f=$('f-sp');if(f){f.focus();f.select()}
+    select(NEW);
+    var f=$('f-sp');if(f)f.focus();
   }
-  function select(i){sel=i;drawCards();drawEditor();if(i>-1)$('editor').scrollIntoView({block:'nearest',behavior:'smooth'})}
+  function addSpecies(id){
+    if(sel!==NEW||team.length>=6)return;
+    team.push({s:id,item:isMega(S(id))?S(id).req:'',ab:abOptions(S(id))[0]||'',nat:'Hardy',sp:[0,0,0,0,0,0],mv:['','','','']});
+    sel=team.length-1;renderTeam();
+  }
+  /* il campo ancora attivo si conferma prima di cambiare selezione, altrimenti lo farebbe mentre l'editor si ridisegna, sul Pokémon sbagliato */
+  function select(i){var a=document.activeElement;if(a&&$('editor').contains(a))a.blur();sel=i;drawCards();drawEditor();refreshBar();if(i!==-1)$('editor').scrollIntoView({block:'nearest',behavior:'smooth'})}
 
   /* --- editor del Pokémon selezionato --- */
   function fld(label,input,hintId){var f=el('div','fld'),c=input.querySelector?input.querySelector('input,select')||input:input,l=el('label','',label);if(c.id)l.htmlFor=c.id;f.append(l,input);var h=el('span','hint');if(hintId)h.id=hintId;f.appendChild(h);return f}
@@ -1756,7 +1757,11 @@ var READY=Promise.all([
     i.onkeydown=function(e){
       if(e.key==='ArrowDown'){e.preventDefault();if(lb.hidden)render(true);else hl(act+1)}
       else if(e.key==='ArrowUp'){e.preventDefault();if(!lb.hidden)hl(act-1)}
-      else if(e.key==='Enter'){if(!lb.hidden&&(act>-1||items.length===1)){e.preventDefault();pick(act>-1?act:0)}}
+      else if(e.key==='Enter'){
+        /* senza una voce evidenziata vale la prima che comincia con il testo scritto («heatr» = Heatran, non Heatran-Mega) */
+        var q=i.value.trim().toLowerCase();
+        if(!lb.hidden&&(act>-1||items.length===1||(q&&items.length&&items[0].t.toLowerCase().indexOf(q)===0))){e.preventDefault();pick(act>-1?act:0)}
+      }
       else if(e.key==='Escape'){if(!lb.hidden){e.preventDefault();show(false)}}
     };
     i.onblur=function(){show(false)};
@@ -1786,8 +1791,27 @@ var READY=Promise.all([
     });
     var tot=sum(set.sp),t=$('sp-tot');t.textContent='Totale '+tot+' / 66'+(tot>66?': troppi punti':tot<66?' ('+(66-tot)+' da assegnare)':'');t.className='sp-tot'+(tot>66?' err':'');
   }
+  /* campo «Pokémon» dell'editor: commit(id) solo con un nome riconosciuto */
+  function speciesCombo(val,commit){
+    var SPO=Object.keys(D.species).map(function(k){return {t:D.species[k][0],ico:function(){var im=sprById(k,'');im.loading='lazy';return im},sub:function(){var f=document.createDocumentFragment();D.species[k][1].forEach(function(t){f.appendChild(tbox(t,'ti'))});return f}}}).sort(function(a,b){return a.t.localeCompare(b.t)});
+    return combo('f-sp',val,function(){return SPO},function(v){
+      var pi=$('f-sp'),id=findSpecies(v);if(!pi)return;
+      if(!id&&!v.trim()&&sel===NEW){pi.classList.remove('inv');hint('h-sp',[]);return}
+      if(!id){pi.classList.add('inv');hint('h-sp',['Pokémon non trovato: scegline uno dall’elenco'],true);return}
+      pi.classList.remove('inv');commit(id);
+    });
+  }
+  /* editor di un posto libero: solo il Pokémon da scegliere */
+  function drawNew(ed){
+    var top=el('div','ed-top'),h=el('h3','','Nuovo Pokémon');h.id='ed-name';
+    var close=el('button','btn','Chiudi');close.type='button';close.style.marginLeft='auto';close.onclick=function(){select(-1)};
+    top.append(h,close);
+    var g=el('div','ed-grid');g.appendChild(fld('Pokémon',speciesCombo('',addSpecies),'h-sp'));
+    ed.append(top,g);
+  }
   function drawEditor(){
     var ed=$('editor');ed.textContent='';
+    if(sel===NEW&&team.length<6){ed.hidden=false;drawNew(ed);return}
     if(sel<0||!team[sel]){ed.hidden=true;return}
     ed.hidden=false;
     var set=team[sel],s=S(set.s);
@@ -1797,8 +1821,7 @@ var READY=Promise.all([
     top.append(sprById(s.id,''),hd,close);
     /* Pokémon, strumento, abilità, natura */
     var g=el('div','ed-grid');
-    var SPO=Object.keys(D.species).map(function(k){return {t:D.species[k][0],ico:function(){var im=sprById(k,'');im.loading='lazy';return im},sub:function(){var f=document.createDocumentFragment();D.species[k][1].forEach(function(t){f.appendChild(tbox(t,'ti'))});return f}}}).sort(function(a,b){return a.t.localeCompare(b.t)});
-    var pw=combo('f-sp',s.name,function(){return SPO},function(v){var pi=$('f-sp'),id=findSpecies(v);if(!id){pi.classList.add('inv');hint('h-sp',['Pokémon non trovato nel roster di Champions'],true);return}pi.classList.remove('inv');if(id===set.s){pi.value=s.name;hint('h-sp',[]);return}newSpecies(id)});
+    var pw=speciesCombo(s.name,function(id){if(id===set.s){$('f-sp').value=s.name;hint('h-sp',[]);return}newSpecies(id)});
     g.appendChild(fld('Pokémon',pw,'h-sp'));
     var ITO=D.items.slice().sort().map(function(n){return {t:n,ico:function(){return itemIcon(n)}}});
     var iw=combo('f-it',set.item,function(){return ITO},function(v){var ii=$('f-it');v=v.trim();var f=v?findIn(D.items,v):'';if(v&&!f){ii.classList.add('inv');hint('h-it',['Strumento non disponibile in Champions'],true);return}ii.classList.remove('inv');ii.value=f||'';if((f||'')===set.item){itemHint();return}set.item=f||'';itemHint();changed()});
@@ -4002,6 +4025,9 @@ var READY=Promise.all([
   };
   /* salva tutta la lista; i problemi di ogni team bloccano il salvataggio (col nome del team se non è quello aperto) */
   function doSave(keep){
+    /* un campo dell'editor con un testo non riconosciuto: il team ha ancora il valore di prima, quindi non si salva in silenzio */
+    var iv=$('editor').querySelector('input.inv');
+    if(iv){var im=$('save-msg');im.className='st-msg err';var ih=iv.closest('.fld').querySelector('.hint');im.textContent='Correggi prima «'+iv.value.trim()+'»: '+(ih&&ih.textContent||'scegli una voce dall’elenco');iv.scrollIntoView({block:'center',behavior:'smooth'});return}
     syncActive();
     var bad=[];teams.forEach(function(t,i){t.sets.forEach(function(set){var s=S(set.s),who=(i===active?'':(t.name||'Il mio team')+' › ')+(s?full(s):set.s);problems(set).forEach(function(p){bad.push(who+': '+p)})})});
     if(bad.length){var m=$('save-msg');m.className='st-msg err';m.textContent='Correggi prima: '+bad.slice(0,3).join('; ')+(bad.length>3?'…':'');return}
