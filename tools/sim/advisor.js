@@ -160,7 +160,7 @@
       tops = [{}, {}];
       for (let i = 0; i < job.n; i++) {
         const x = battleOf(a, b), rnd = VGCAI.rngFrom((job.seed + i) * 7919 + 17), his = job.oppPick;
-        tally(tops[0], idxOf(VGCAI.chooseTeam(x, x.sides[0], rnd, undefined, his || undefined)), a, false, null, []);
+        tally(tops[0], idxOf(VGCAI.chooseTeam(x, x.sides[0], rnd)), a, false, null, []);
         tally(tops[1], his || idxOf(VGCAI.chooseTeam(x, x.sides[1], rnd)), b, false, null, []);
       }
     }
@@ -171,7 +171,7 @@
     // the four to explain: the most used among those with the newcomer when it is brought at least now and then, else the most used of all
     const N = [].concat(job.neu), any = I => N.some(i => I.includes(i)), whole = I => N.every(i => I.includes(i)), all = at(p => whole(p.idx));
     const got = at(p => any(p.idx)), mine = N.length > 1 && all >= CFG.bench * n && L[0].find(p => whole(p.idx)) || got >= CFG.bench * n && L[0].find(p => any(p.idx)) || L[0][0], top = [mine, L[1][0]];
-    try { plan = top.map((p, s) => VGCAI.matchPlan(x, x.sides[s], p.idx, s ? null : job.oppPick || null, most(p.fin), evolved(p))); } catch (e) { plan = null; }
+    try { plan = top.map((p, s) => VGCAI.matchPlan(x, x.sides[s], p.idx, most(p.fin), evolved(p))); } catch (e) { plan = null; }
     return { n, got, all, each: N.map(i => at(p => p.idx.includes(i))), lead: at(p => any(p.idx.slice(0, 2))), sim: !!job.tops, top: top.map(p => ({ lead: p.lead, back: p.back, g: p.g, w: p.w, mega: p.mega })), plan };
   }
   // One against one with every foe: [its species, my best move, what it takes away in % of the foe's HP, the foe's best move, its %, do I move first? (priority of those moves, then speed)]

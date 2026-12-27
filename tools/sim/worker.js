@@ -99,15 +99,15 @@ function play(job) {
   if (!r.n) throw new Error(r.errors[0] || 'nessuna partita conclusa');
   Object.assign(r, sumGames(G));
   [r.myPicks, r.oppPicks] = picks4.map(p => Object.keys(p).map(k => p[k]).sort((a, b) => b.g - a.g || b.w - a.w).slice(0, 30));
-  r.plan = plansOf(setsA, setsB, [r.myPicks[0], r.oppPicks[0]], [pick, oppPick]);
+  r.plan = plansOf(setsA, setsB, [r.myPicks[0], r.oppPicks[0]]);
   const show = i => VGCSim.playOne(setsA, setsB, seed + i, names, true, ai, fixedFor(i));
-  /* one more game with the usual four of both sides (not told to the foe, unless the user fixed them); it does not count in the percentages */
+  /* one more game with the usual four of both sides (not told to the foe); it does not count in the percentages */
   const want = [r.myPicks[0], r.oppPicks[0]].map((p, s) => {
     if ([pick, oppPick][s]) return [team(pick), oppFixed][s];
     const mg = evolved(p); return { lead: p.idx.slice(0, 2), must: p.idx.slice(2), mega: mg ? p.idx.find(k => (s ? setsB : setsA)[k].species === mg) : null };
   });
   const more = k => VGCSim.playOne(setsA, setsB, seed + EXTRA + k, names, true, ai, want);
-  r.flows = showGames(games, [r.myPicks, r.oppPicks], r.plan, tops => plansOf(setsA, setsB, tops, [pick, oppPick]), show, job.ai === 'smart' ? more : null);
+  r.flows = showGames(games, [r.myPicks, r.oppPicks], r.plan, tops => plansOf(setsA, setsB, tops), show, job.ai === 'smart' ? more : null);
   [r.myPicks, r.oppPicks].forEach(l => l.forEach(p => { delete p.idx; delete p.fin; }));
   r.avgTurns = +(r.turns / r.n).toFixed(1); delete r.turns;
   r.winRate = +(100 * r.wins[0] / r.n).toFixed(1);
@@ -121,11 +121,11 @@ function evolved(p) {
   return top && p.lead.concat(p.back).find(sp => isMon(top, sp));
 }
 /* the game plan of each side with the four it brings most often (VGCAI.matchPlan): [mine, the opponent's], null if it cannot be read */
-function plansOf(setsA, setsB, tops, fixed) {
+function plansOf(setsA, setsB, tops) {
   try {
     const b = new PS.Battle({ formatid: VGCSim.FORMAT, seed: [1, 2, 3, 4] });
     b.setPlayer('p1', { name: 'A', team: setsA }); b.setPlayer('p2', { name: 'B', team: setsB });
-    return tops.map((p, s) => p ? VGCAI.matchPlan(b, b.sides[s], p.idx, fixed[1 - s], Object.keys(p.fin).sort((x, y) => p.fin[y] - p.fin[x])[0], evolved(p)) : null);
+    return tops.map((p, s) => p ? VGCAI.matchPlan(b, b.sides[s], p.idx, Object.keys(p.fin).sort((x, y) => p.fin[y] - p.fin[x])[0], evolved(p)) : null);
   } catch (err) { return null; }
 }
 
@@ -180,9 +180,9 @@ function showAdv(j) { try { return showAdvOf(j); } catch (err) { return null; } 
 function showAdvOf(j) {
   const sets = [VGCSim.toSets(j.mine), VGCSim.toSets(j.opp)], picks = j.tops.map(T => Object.keys(T).map(k => T[k]).sort((a, b) => b.g - a.g || b.w - a.w));
   const k = picks[0].findIndex((p => N => N.length > 1 && picks[0].some(q => N.every(i => q.idx.includes(i))) ? q => N.every(i => q.idx.includes(i)) : q => N.some(i => q.idx.includes(i)))()([].concat(j.neu))); if (k > 0) picks[0].unshift(picks[0].splice(k, 1)[0]);
-  const fixed = [null, j.oppPick || null], games = j.games.sort((a, b) => a.i - b.i).map(g => gameOf(g, g.i, 0));
+  const games = j.games.sort((a, b) => a.i - b.i).map(g => gameOf(g, g.i, 0));
   const want = picks.map((l, s) => { if (s && j.oppPick) return 'team ' + j.oppPick.map(q => q + 1).join(', '); const p = l[0], mg = evolved(p); return { lead: p.idx.slice(0, 2), must: p.idx.slice(2), mega: mg ? p.idx.find(q => sets[s][q].species === mg) : null }; });
-  const f = showGames(games, picks, plansOf(sets[0], sets[1], [picks[0][0], picks[1][0]], fixed), tops => plansOf(sets[0], sets[1], tops, fixed), i => games.find(g => g.i === i),
+  const f = showGames(games, picks, plansOf(sets[0], sets[1], [picks[0][0], picks[1][0]]), tops => plansOf(sets[0], sets[1], tops), i => games.find(g => g.i === i),
     n => VGCSim.playOne(sets[0], sets[1], j.seed + EXTRA + n, ['A', 'B'], 'flow', {}, want));
   [f.win, f.lose].forEach(l => l.forEach(g => { g.lines = null; }));
   return f;

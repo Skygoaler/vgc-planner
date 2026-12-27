@@ -555,10 +555,12 @@ che nessun giocatore ha, non un traguardo: i giocatori sono di ogni livello e le
 Il pianificatore avvicina i 4 a quelli dei giocatori; **sul lead nessun progresso**. I giocatori portano due Megapietre nel 18% dei casi, i nostri piani nel 4%.
 
 ### Quattro scelti, due Megapietre, cambi (23/12/2026, indicazioni dell'utente)
-- **I 4 scelti in «Scelta lead» sono noti all'altra IA** (`KNOWN`, `foeFour` di `chooseTeam`), da qualunque lato: sceglie i suoi 4 e il lead contro
+- **I 4 scelti in «Scelta lead» sono noti all'altra IA** fino al 27/12/2026, da qualunque lato: sceglie i suoi 4 e il lead contro
   quei 4 e in battaglia non deve indovinare nulla. Chi megaevolverà resta segreto. I 4 scelti dall'IA e quelli presi dai replay vinti restano nascosti;
   i 4 migliori dell'ultima simulazione sono solo un'informazione nella pagina e non arrivano all'IA.
-  Avere i propri 4 noti costa: 41% di vittorie contro 55% con gli stessi 4 nascosti (Fast-Sim, 40 matchup da 20 partite, -14 punti +-9).
+  **Tolto il 27/12/2026 su richiesta dell'utente** (un avversario vero non sa chi porti): ora i 4 fissati restano nascosti come quelli dell'IA, da
+  entrambi i lati, e «Piano partita» conta i 6 avversari. I matchup salvati con 4 fissati prima dell'IA 7 invitano a «Risimula» (`aiOld` in `index.html`).
+  Avere i propri 4 noti costava: 41% di vittorie contro 55% con gli stessi 4 nascosti (Fast-Sim, 40 matchup da 20 partite, -14 punti +-9).
 - **Due Megapietre «quasi mai», con meno peso**: `PLAN.stone` da 0,8 a 0,4. I piani migliori con due passano dal 3% all'11% (5 e 21 su 185; i giocatori
   18%). Forza pari: Fast-Sim 49,3% su 2000 (+-2,2).
 - **Cambi**: Deep-Sim provava il cambio del Pokémon di sinistra molto più spesso di quello di destra (383 e 136 decisioni su 439 nei turni 1-3), solo per
@@ -618,8 +620,8 @@ contro 34%: aveva ragione l'IA, e l'utente ha cambiato la risposta (la posizione
 ### Il piano nella pagina (24/12/2026)
 `VGCAI.matchPlan` traduce `gamePlans` in dati per il riquadro «Piano partita»: piano A, piano B (un altro finisher) e compiti di ognuno dei 4.
 Il worker lo chiede a fine simulazione (`plansOf`, campo `plan` del risultato: [mio, suo]) per i 4 portati più spesso, col finisher per cui
-l'IA ha giocato più volte quei 4 (`finisher` di `playOne`; con lead e back fissati, il piano col punteggio migliore). Contro i 6 avversari, o i suoi 4 se
-fissati. Costa pochi millesimi, non gioca partite e non cambia quelle giocate (60 Fast-Sim identiche a prima). È una stima: la pagina lo dice.
+l'IA ha giocato più volte quei 4 (`finisher` di `playOne`; con lead e back fissati, il piano col punteggio migliore). Sempre contro i 6 avversari.
+Costa pochi millesimi, non gioca partite e non cambia quelle giocate (60 Fast-Sim identiche a prima). È una stima: la pagina lo dice.
 `a.fin` dice come vince chi chiude (mosse contro chi batte, chi supera solo grazie al piano, a chi serve il meteo, Intimidate, Fake Out che fallisce): `planSteps` di `index.html`
 ne scrive Inizio, Ostacoli, Chiusura e, per l'avversario, Come fermarlo. Le frasi si cambiano li; i dati in `matchPlan`.
 Il piano B si calcola con gli altri tre, senza chi è caduto. **Limite chiuso il 25/12/2026** (trovato dal supervisore): Rage Powder contava come copertura anche

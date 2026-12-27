@@ -9,8 +9,7 @@
  * summary (VGCSim.flow), true = readable lines and the summary. fixed: optional [choiceA, choiceB], a team preview
  * choice ("team 3, 1, 5, 2": the first two lead) that replaces the AI's for that side; null = the AI chooses; an object
  * { lead, must, mega } = the AI chooses within that plan (VGCAI.chooseTeam's want, e.g. from the player's won replays).
- * A choice fixed as text is known to the other side, at the preview and in battle, whichever side it is (user's decision,
- * 23/12/2026: the four chosen in "Scelta lead" are known to everybody). A four not fixed stays hidden until it is seen.
+ * The four of a side, fixed or not, stay hidden from the other one until they are seen (user's decision, 27/12/2026).
  */
 (function (g) {
   'use strict';
@@ -43,9 +42,7 @@
         try {
           if (req.teamPreview) {
             const f = fixed && fixed[side.n];
-            const his = fixed && typeof fixed[1 - side.n] === 'string' ? fixed[1 - side.n].slice(5).split(',').map(x => +x - 1) : null;
-            choice = typeof f === 'string' ? f : VGCAI.chooseTeam(battle, side, rnd, f || undefined, his || undefined);
-            if (his) VGCAI.KNOWN.add(side);
+            choice = typeof f === 'string' ? f : VGCAI.chooseTeam(battle, side, rnd, f || undefined);
             picks.push(choice);
           }
           else if (req.forceSwitch) choice = VGCAI.chooseSwitches(battle, side, rnd, ais[side.n]);
@@ -126,13 +123,15 @@
   //   1-4 only when no target was hit. Old saved games have [side, species, move, target, miss 0/1].
   //   a Mega Evolution is an fx with a 3rd value, the Mega species (missing in old saved games).
   //   ko has a 4th value 1 when the last damage was not a move (weather, status, recoil, Life Orb...).
+  //   ko has a 5th value, why it fell, when it was not a plain hit: 'crit', 'perish' or Showdown's [from] ('Sandstorm', 'psn',
+  //   'item: Life Orb'...); missing in old saved games.
   //   ko and sw also carry pos = how many acts of the turn came before (missing in old saved games).
   //   sw: [[side, species]], fx: [[side (-1 = field), label]], st: [[[species, hp%]] x2] (on the field when the turn
   //   ends), left: [a, b] (Pokemon not fainted, of the 4 brought) }] }. Side 0 = p1.
   const WEATHER = { SunnyDay: 'Sole', DesolateLand: 'Sole intenso', RainDance: 'Pioggia', PrimordialSea: 'Pioggia intensa',
     Sandstorm: 'Tempesta di sabbia', Snowscape: 'Neve', Snow: 'Neve', Hail: 'Grandine', DeltaStream: 'Vento' };
   function flow(log) {
-    const sp = {}, hp = {}, res = {}, fainted = [0, 0], turns = [];
+    const sp = {}, hp = {}, res = {}, why = {}, crit = {}, fainted = [0, 0], turns = [];
     const slot = s => (/^(p\d[ab])/.exec(s || '') || [])[1];
     const sideOf = s => +String(s)[1] - 1;
     const hpPct = h => { const m = /^(\d+)\/(\d+)/.exec(h || ''); return m ? Math.round(100 * m[1] / m[2]) : (h || '').startsWith('0') ? 0 : null; };
@@ -156,10 +155,10 @@
       if (t === 'split') { skip = true; continue; }
       const s = slot(p[2]);
       switch (t) {
-        case 'switch': case 'drag': if (t === 'switch') close(); sp[s] = p[3].split(',')[0]; hp[s] = hpPct(p[4]); if (cur.n > 0) cur.sw.push([sideOf(s), sp[s], cur.acts.length]); break;
+        case 'switch': case 'drag': if (t === 'switch') close(); sp[s] = p[3].split(',')[0]; why[s] = ''; crit[s] = false; hp[s] = hpPct(p[4]); if (cur.n > 0) cur.sw.push([sideOf(s), sp[s], cur.acts.length]); break;
         case 'detailschange': if (s) sp[s] = p[3].split(',')[0]; break;
         case '-mega': if (s) cur.fx.push([sideOf(s), 'Mega ' + p[3], sp[s]]); break;
-        case 'move': close(); if (s && sp[s]) {
+        case 'move': close(); for (const k in crit) crit[k] = false; if (s && sp[s]) {
           const tg = slot(p[4]), spread = /\[spread\]/.test(line);
           const row = [sideOf(s), sp[s], p[3], tg && tg !== s && !spread ? sp[tg] || null : null, 0, spread ? 1 : 0];
           cur.acts.push(row);
@@ -171,12 +170,14 @@
         case '-immune': if (mv) mv.imm = true; break;
         case '-fail': case '-notarget': if (mv) mv.fail = true; break;
         case '-activate': if (mv && /Protect|Detect|Spiky Shield|King's Shield|Baneful Bunker|Silk Trap|Burning Bulwark|Obstruct|Max Guard|Wide Guard|Quick Guard|Crafty Shield|Mat Block/.test(p[3] || '')) mv.prot = true; break;
-        case '-damage': if (s && sp[s]) { hp[s] = hpPct(p[3]); res[s] = p.some(y => y && y.startsWith('[from]')); if (onOther(s) && !p.some(y => y && y.startsWith('[from]'))) mv.hit = true; } break;
+        case '-crit': if (s) crit[s] = true; break;
+        case '-damage': if (s && sp[s]) { hp[s] = hpPct(p[3]); why[s] = (p.find(y => y && y.startsWith('[from] ')) || '').slice(7) || (crit[s] ? 'crit' : ''); crit[s] = false; res[s] = p.some(y => y && y.startsWith('[from]')); if (onOther(s) && !p.some(y => y && y.startsWith('[from]'))) mv.hit = true; } break;
         case '-heal': if (s && sp[s]) hp[s] = hpPct(p[3]); break;
-        case '-status': case '-boost': case '-unboost': case '-start': case '-sethp': case '-clearallboost': case '-transform':
+        case '-start': if (p[3] === 'perish0') { why[s] = 'perish'; break; } // falls through
+        case '-status': case '-boost': case '-unboost': case '-sethp': case '-clearallboost': case '-transform':
           if (onOther(s) && !p.some(y => y && y.startsWith('[from]'))) mv.hit = true; break;
         case 'upkeep': close(); break;
-        case 'faint': if (s && sp[s]) { fainted[sideOf(s)]++; cur.ko.push(res[s] ? [sideOf(s), sp[s], cur.acts.length, 1] : [sideOf(s), sp[s], cur.acts.length]); delete sp[s]; } break;
+        case 'faint': if (s && sp[s]) { fainted[sideOf(s)]++; const k = [sideOf(s), sp[s], cur.acts.length]; if (res[s]) k.push(1); if (why[s] && (why[s] === 'perish' || !hp[s])) { k[3] = k[3] || 0; k.push(why[s]); } cur.ko.push(k); delete sp[s]; } break;
         case '-weather': if (p[2] !== 'none' && !p.includes('[upkeep]')) cur.fx.push([of(p), WEATHER[p[2]] || p[2]]); break;
         case '-fieldstart': cur.fx.push([of(p), p[2].replace('move: ', '')]); break;
         case '-sidestart': cur.fx.push([sideOf(p[2]), p[3].replace('move: ', '')]); break;

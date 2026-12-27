@@ -342,6 +342,7 @@ header.mt-head p{margin-inline:auto}
 .fact.fko .fsp .sp{filter:grayscale(1);opacity:.45}
 .fko .nm{text-decoration:line-through;text-decoration-color:#c62828;text-decoration-thickness:2px;color:var(--ink2)}
 .fkot{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.03em;line-height:1.4;color:#fff;background:#c62828;border-radius:4px;padding:0 4px;margin-left:6px;vertical-align:1px}
+.fkow{font-size:11px;font-weight:600;color:var(--ink2);margin-left:5px}
 .flegend .fko .fkot{margin-right:2px}
 .flegend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--ink2)}.flegend span{display:inline-flex;align-items:center;gap:5px}
 .fpc{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--ink2);font-size:12.5px}
@@ -678,9 +679,6 @@ header.mt-head p{margin-inline:auto}
 .calc-note{font-size:13.5px;color:var(--ink2)}
 /* avvisi gialli: stesso riquadro dei matchup vecchi (.mu.old) */
 .calc-note.stale{color:var(--warn);font-weight:600;padding:10px 14px;border:1px solid var(--warn);border-radius:10px;background:var(--warn-bg)}.calc-note.stale:empty{display:none}
-/* avviso in evidenza nella «Scelta lead»: i 4 scelti sono noti all'altra IA */
-.calc-note.known{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--accent);border-radius:8px;background:var(--accent-soft);color:var(--ink);font-size:14px;font-weight:600;line-height:1.4}
-.calc-note.known::before{content:"i";flex:none;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--accent);color:var(--accent);font:700 13px/1 var(--f-body)}
 .score{font:700 15px/1 var(--f-display);color:var(--ink2);white-space:nowrap}
 </style>
 <style>
@@ -807,7 +805,7 @@ h1,h2,h3{font-style:italic}
 </div>
 <div class="vpane" id="vp-sim" role="tabpanel" aria-labelledby="vt-sim" hidden>
 <section class="card sim-card" aria-labelledby="t-sim">
-  <div class="card-head"><div><h2 id="t-sim">Simulazione</h2><p>Il tuo team contro avversari scelti da te o contro il meta.</p></div><details class="info"><summary>Come funziona</summary><div><p>Il simulatore di Showdown gioca molte partite tra due IA, con set, spread, velocità, strumenti, abilità, meteo e Trick Room. Deep-Sim prova sul simulatore le sue scelte contro quelle dell’avversario (Protect, Intimidate, cambi, Fake Out…) e guarda 2-3 turni avanti; Fast-Sim sceglie a colpo d’occhio.</p><p><b>Matchup specifici</b>: gli avversari che aggiungi tu, top team o paste, con Deep-Sim. Con la freccia di ogni riga scegli lead e back.</p><p><b>Piano partita</b>: prima di giocare l’IA cerca chi può chiudere la partita, chi glielo impedisce e chi lo toglie. Vale per i 4 che porti più spesso ed è una stima: le partite dicono se funziona.</p><p><b>Cosa sanno le due IA</b>: come in torneo con le team list aperte, conoscono i 6 Pokémon e i set di entrambi i team. Se lead e back li sceglie l’IA, ognuna scopre i 4 dell’altra solo vedendoli entrare in campo, e intanto cerca di prevederli. Se invece li scegli tu, quei 4 sono noti a tutti dall’inizio: l’altra IA prepara i suoi 4, il lead e le giocate sapendo già chi ha davanti. Se fissi solo i tuoi, quindi, di solito vinci meno di quando li sceglie l’IA: i due risultati non si confrontano tra loro.</p><p><b>Top 20</b>: i primi 20 team per punteggio meta, con Deep-Sim.</p><p><b>Tutti</b>: prima ogni team con Fast-Sim, poi i più estremi rigiocati con Deep-Sim.</p><p>«Campione» è il numero di partite giocate contro ogni team: più sono, più piccolo è il margine di errore.</p></div></details></div>
+  <div class="card-head"><div><h2 id="t-sim">Simulazione</h2><p>Il tuo team contro avversari scelti da te o contro il meta.</p></div><details class="info"><summary>Come funziona</summary><div><p>Il simulatore di Showdown gioca molte partite tra due IA, con set, spread, velocità, strumenti, abilità, meteo e Trick Room. Deep-Sim prova sul simulatore le sue scelte contro quelle dell’avversario (Protect, Intimidate, cambi, Fake Out…) e guarda 2-3 turni avanti; Fast-Sim sceglie a colpo d’occhio.</p><p><b>Matchup specifici</b>: gli avversari che aggiungi tu, top team o paste, con Deep-Sim. Con la freccia di ogni riga scegli lead e back.</p><p><b>Piano partita</b>: prima di giocare l’IA cerca chi può chiudere la partita, chi glielo impedisce e chi lo toglie. Vale per i 4 che porti più spesso ed è una stima: le partite dicono se funziona.</p><p><b>Cosa sanno le due IA</b>: come in torneo con le team list aperte, conoscono i 6 Pokémon e i set di entrambi i team. Ognuna scopre i 4 dell’altra solo vedendoli entrare in campo, e intanto cerca di prevederli: vale anche per lead e back scelti da te.</p><p><b>Top 20</b>: i primi 20 team per punteggio meta, con Deep-Sim.</p><p><b>Tutti</b>: prima ogni team con Fast-Sim, poi i più estremi rigiocati con Deep-Sim.</p><p>«Campione» è il numero di partite giocate contro ogni team: più sono, più piccolo è il margine di errore.</p></div></details></div>
   <div class="sim-pane">
     <div class="sim-act">
       <label class="sim-depth"><span>Avversari</span><select id="sim-mode"><option value="spec">Matchup specifici</option><option value="top">Top 20 team del meta</option><option value="all">Tutti i team del meta</option></select></label>
@@ -844,7 +842,7 @@ h1,h2,h3{font-style:italic}
   <div class="card-head"><div><h2 id="t-mu">Matchup salvati <span class="mu-n" id="mu-count"></span></h2><p>Tocca una riga per rivedere la scheda.</p></div><button type="button" class="btn" id="mu-newdir" disabled>Nuova cartella</button></div>
   <details class="info"><summary>Come funziona</summary><div>
     <p>Le cartelle sono di ogni team. Apri un matchup o un gruppo e scegli la cartella in fondo; un gruppo si sposta tutto insieme. Eliminando una cartella i suoi matchup restano.</p>
-    <p>Con «Fai imparare l’IA» segni i matchup da cui l’IA impara; su un gruppo vale per tutti i suoi. Quando simuli un matchup simile (almeno 4 Pokémon su 6 in comune, nel tuo team e in quello avversario), nel 70% delle partite l’IA riparte da quei 4 e da quel piano, a turno con i tuoi replay vinti. Se scegli tu lead e back, valgono i tuoi.</p>
+    <p>Con «Fai imparare l’IA» segni i matchup da cui l’IA impara; su un gruppo vale per tutti i suoi. Quando simuli un matchup simile (almeno 4 Pokémon su 6 in comune, nel tuo team e in quello avversario), nel 70% delle partite l’IA riparte dai tuoi 4 e da quel piano, a turno con i tuoi replay vinti. L’avversario sceglie sempre da solo i suoi 4: così vedi come risponde. Se scegli tu lead e back, valgono i tuoi.</p>
   </div></details>
   <p class="calc-note" id="mu-note"></p>
   <div class="mu-list" id="mu-list"></div>
@@ -2134,7 +2132,7 @@ var READY=Promise.all([
     var key=t.m.slice().sort().join('|');if(!oneTeams().some(function(e){return e.key===key}))return null;
     var b=el('button',cls,label);b.type='button';b.title='Aggiungi questo team ai matchup specifici: più partite e scelta dei lead';b.onclick=function(){oneGo(key)};return b;
   }
-  /* «Piano partita»: stima dell'IA prima di giocare, dai duelli tra i 4 portati e i 6 avversari (o i suoi 4, se fissati) */
+  /* «Piano partita»: stima dell'IA prima di giocare, dai duelli tra i 4 portati e i 6 avversari */
   var PSPD={tailwind:'Tailwind',trickroom:'Trick Room'},PWX={sunnyday:'il sole',raindance:'la pioggia',sandstorm:'la sabbia',snowscape:'la neve',snow:'la neve'};
   /* nome nel piano: una Mega del team che nel piano non megaevolve resta in forma base */
   function pnm(x,id){return isMegaId(id)&&x.mega!==id&&D.species[id]?nameOf(D.species[id][8]):nameOf(id)}
@@ -2344,7 +2342,10 @@ var READY=Promise.all([
   }
   function fname(sp){var b=el('b');b.appendChild(el('span','nm',dn(sp)));return b}
   /* KO: nome barrato e sprite spento; ingresso: lineette prima dello sprite */
-  function fko(r){if(!r.classList.contains('fko')){r.classList.add('fko');r.querySelector('.ft>b').appendChild(el('span','fkot','KO'))}return r}
+  /* why = perché è caduto, se non per un colpo normale (5° valore di ko in runner.js; manca nei matchup salvati prima) */
+  var FWHY={crit:'brutto colpo',perish:'Perish Song',sandstorm:'sabbia',psn:'veleno',tox:'veleno',brn:'scottatura',recoil:'contraccolpo',confusion:'confusione'};
+  function fko(r,why){if(!r.classList.contains('fko')){r.classList.add('fko');var b=r.querySelector('.ft>b');b.appendChild(el('span','fkot','KO'));
+    if(why)b.appendChild(el('span','fkow',FWHY[why.toLowerCase()]||why.replace(/^(item|move|ability): /,'')))}return r}
   function fmonRow(sp,kind,pc){var r=el('div','fact'),s=el('span','fsp'),tx=el('span','ft'),id=toId(sp);
     if(kind==='in'){r.classList.add('fin');s.appendChild(ficon('in'))}
     if(D&&D.species[id])s.appendChild(sprById(id,''));tx.appendChild(fname(sp));r.append(s,tx,el('span','fpc',pc==null?'':pc+'%'));return kind==='ko'?fko(r):r}
@@ -2356,7 +2357,7 @@ var READY=Promise.all([
     t.sw.forEach(function(x){if(x[0]===s)it.push({o:(x[2]==null?end:x[2])+.2,sp:x[1],el:fmonRow(x[1],'in')})});
     t.ko.forEach(function(x){if(x[0]!==s)return;var p=(x[2]==null?end:x[2])+.1,hit=null;
       it.forEach(function(y){if(y.sp===x[1]&&y.o<p&&(!hit||y.o>hit.o))hit=y});
-      if(hit)fko(hit.el);else it.push({o:p,sp:x[1],el:fmonRow(x[1],'ko')})});
+      if(hit)fko(hit.el,x[4]);else it.push({o:p,sp:x[1],el:fko(fmonRow(x[1]),x[4])})});
     return it.sort(function(a,b){return a.o-b.o}).map(function(y){return y.el});
   }
   function baseId(id){return isMegaId(id)&&D.species[D.species[id][8]]?D.species[id][8]:id}
@@ -2699,7 +2700,7 @@ var READY=Promise.all([
     d.addEventListener('toggle',function(){
       r.open=d.open;if(!d.open||sides)return;
       var body=el('div','mu-body sq-lead'),g=el('div','sq-sides');
-      body.append(el('h4','','Scelta lead'),el('p','one-pick-sub','I primi due in lead, gli altri in back. I 4 che scegli sono noti a entrambe le IA.'),g);d.appendChild(body);
+      body.append(el('h4','','Scelta lead'),el('p','one-pick-sub','I primi due in lead, gli altri in back. L’altra IA li scopre solo in partita.'),g);d.appendChild(body);
       sides=[leadSide(g,'Il tuo team',r,false),leadSide(g,'Avversario',r,true)];r.sync();
     });
     r.sync();if(r.open)d.open=true;
@@ -2724,9 +2725,8 @@ var READY=Promise.all([
         ids.forEach(function(id){var o=el('option','',nameOf(id));o.value=id;o.disabled=v.some(function(y,j){return j!==k&&y===id});x.appendChild(o)});
         x.value=v[k];x.disabled=ids.length<4;
       });
-      clr.disabled=st==='ai';n.className='calc-note'+(st==='part'?' stale':st==='full'&&ids.length>=4?' known':'');
-      n.textContent=ids.length<4?'Servono almeno 4 Pokémon con almeno una mossa.':st==='part'?'Scegli tutti e 4 i Pokémon, oppure lascia scegliere all’IA.':
-        st==='full'?(opp?'La tua IA sa dall’inizio che l’avversario porta questi 4, lead compreso.':'L’IA avversaria sa dall’inizio che porti questi 4, lead compreso.'):'';
+      clr.disabled=st==='ai';n.className='calc-note'+(st==='part'?' stale':'');
+      n.textContent=ids.length<4?'Servono almeno 4 Pokémon con almeno una mossa.':st==='part'?'Scegli tutti e 4 i Pokémon, oppure lascia scegliere all’IA.':'';
       if(best)best.textContent=tip?'Quando sceglieva l’IA hai vinto di più con '+leadTxt(tip.v)+': '+pctOf(tip.w,tip.g)+'% di '+tip.g+' partite su '+tip.n+'. È solo un’informazione: l’IA non la usa.':'';
     };
   }
@@ -2955,11 +2955,12 @@ var READY=Promise.all([
   }
   /* matchup vecchio: tenuto dopo l'avviso, o salvato con un team diverso da quello salvato ora */
   /* versione dell'IA del simulatore: va aumentata a ogni cambio di ai.js che sposta i risultati, così i matchup salvati prima lo dicono */
-  var AI_V=6,AI_V2_AT=1798076361000; /* 6 = lead pesati sui lead avversari più probabili e supporti: Parting Shot, Encore, scelta dei 4 (26/12/2026), 5 = Floette sempre Mega, 4 = la Mega la decide il piano, 3 = mosse di setup (25/12/2026); 2 = piano partita, online dal 24/12/2026: i matchup salvati prima di AI_V si riconoscono dalla data */
+  var AI_V=7,AI_V2_AT=1798076361000; /* 7 = i 4 di «Scelta lead» nascosti all'altra IA (27/12/2026): cambia solo i risultati con 4 fissati (aiOld); 6 = lead pesati sui lead avversari più probabili e supporti: Parting Shot, Encore, scelta dei 4 (26/12/2026), 5 = Floette sempre Mega, 4 = la Mega la decide il piano, 3 = mosse di setup (25/12/2026); 2 = piano partita, online dal 24/12/2026: i matchup salvati prima di AI_V si riconoscono dalla data */
+  function aiOld(v,fix){return v<6||!!fix&&v<7}
   function textSig(s){for(var h=5381,i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h.toString(36)}
   /* cosa è cambiato da quando è stato giocato: l'IA, o le spread che la pagina dà a quell'avversario (firma del suo testo, `os`) */
   function muStale(rec){
-    var ai=rec.ai?rec.ai<AI_V:rec.at<AI_V2_AT,mt=false;
+    var ai=rec.ai?aiOld(rec.ai,rec.fixed||rec.ofixed):rec.at<AI_V2_AT,mt=false;
     if(rec.oe&&SETS&&Object.keys(SETS).length)mt=rec.os?rec.os!==textSig(simOpp(rec.oe.t).text):!!META&&rec.at<Date.parse(META.updated)&&rec.oe.t.sets.some(function(o){return !(o.sp&&o.sp.length===6)});
     return ai&&mt?'IA e meta cambiati: risimula':ai?'IA cambiata: risimula':mt?'Meta cambiato: risimula':'';
   }
@@ -3016,7 +3017,7 @@ var READY=Promise.all([
   function muOpen(recs){
     var L=recs.map(function(r){var o=muOppOf(r);return o&&{r:r,e:o.e}}).filter(Boolean).slice(0,RMAX),tid=teams[active].id;if(!L.length)return;
     one.rows=L.map(function(x){var pick={};if(x.r.fixed)pick[tid]={v:x.r.fixed.slice(),tip:null};
-      return {uid:newId(),src:x.r.src,e:oeOf(x.e),warn:[],pick:pick,opick:(x.r.ofixed||['','','','']).slice(),open:false}});
+      return {uid:newId(),src:x.r.src,e:oeOf(x.e),warn:[],pick:pick,opick:['','','',''],open:false}});
     if(!sim&&!one.run)SM.n.spec=Math.max(SMIN,Math.min(SMAX.spec,recs[0].games||recs[0].item.n));
     pickerOpen(false);simSetMode('spec');$('vt-sim').click();$('t-sim').scrollIntoView({block:'center'});
   }
@@ -3081,7 +3082,7 @@ var READY=Promise.all([
       var tid=recs[0].tid,cur=function(){var d=dirOf(recs[0]);return d&&d.id},m=dirMenu(tid,cur,function(f){
         (f==='+'?dirNew(tid):Promise.resolve({id:f})).then(function(d){return muSet(recs,{f:d.id||undefined}).then(function(){if(d.id)MU.open[d.id]=1;drawSaved();if(f==='+')dirFocus(d.id)})}).catch(function(){drawSaved();muSay('Spostamento non riuscito: riprova.')})},true);
       SSYNC.push(m.sync);acts.appendChild(m)}
-    if(recs[0].tid===teams[active].id&&recs.some(muOppOf)){var go=el('button','btn','Riapri nei matchup specifici');go.type='button';go.title='Riporta questi avversari nei matchup specifici, per cambiare lead o campione';go.onclick=function(){muOpen(recs)};acts.appendChild(go)}
+    if(recs[0].tid===teams[active].id&&recs.some(muOppOf)){var go=el('button','btn','Riapri nei matchup specifici');go.type='button';go.title='Riporta avversari, i tuoi 4 e il campione nei matchup specifici: i suoi 4 li sceglie l’avversario';go.onclick=function(){muOpen(recs)};acts.appendChild(go)}
     /* niente confirm(): nell'artefatto i dialoghi possono essere bloccati. Primo clic = chiede conferma, secondo = elimina */
     var arm=null;
     x.onclick=function(){
@@ -3572,7 +3573,7 @@ var READY=Promise.all([
   var OPT_TAG={in:'Portalo',some:'A volte',out:'Non portarlo'};
   function optRes(R,tid){
     var r=R.r,w=el('div','opt-res'),run=OPT.run&&OPT.run.tid===tid,now=JSON.stringify(team),tried=OPT.tried&&OPT.tried.tid===tid&&OPT.tried.sig===now?OPT.tried:null,old=R.sig!==now&&!tried,K=R.opps.length;
-    var note=[];if(old)note.push('Il team è cambiato: questi consigli valgono per quello di prima.');if(R.ai!==AI_V||META&&R.meta!==META.updated)note.push('IA o meta cambiati: rifai la ricerca.');if(R.part&&!run)note.push('Ricerca non finita: sono solo stime.');
+    var note=[];if(old)note.push('Il team è cambiato: questi consigli valgono per quello di prima.');if(aiOld(R.ai||0,R.opps.some(function(o){return o.pick}))||META&&R.meta!==META.updated)note.push('IA o meta cambiati: rifai la ricerca.');if(R.part&&!run)note.push('Ricerca non finita: sono solo stime.');
     if(note.length)w.appendChild(el('p','calc-note stale',note.join(' ')));
     var tips=R.part?[]:r.tips,first=r.cands.filter(function(c){return !tips.some(function(t){return optSame(t,c)})}),flat=R.part?[]:r.tried,all=tips.concat(flat,first);
     var pick=OPT.pick&&all.filter(function(t){return optKey(t)===OPT.pick})[0]||tips[0]||(R.part?first[0]:flat[0]||null);

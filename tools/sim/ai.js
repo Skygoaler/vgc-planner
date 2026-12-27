@@ -1927,10 +1927,9 @@
     } finally { real.forEach((p, i) => { foe.pokemon[i] = p; }); }
   }
   // The scenarios the search plays: the likeliest fours with their weights, or [{ back: null, w: 1 }] when all is known.
-  // KNOWN: sides told the foe's four (chosen in "Scelta lead"): nothing to guess, but its Mega plan stays secret.
-  const KNOWN = new WeakSet();
+  // The four chosen by the user in "Scelta lead" are hidden like the AI's own (user's decision, 27/12/2026).
   function scenarios(battle, side, hide) {
-    const l = hide && !KNOWN.has(side) ? foeBacks(battle, side, hide === 'uniform') : null;
+    const l = hide ? foeBacks(battle, side, hide === 'uniform') : null;
     if (!l) return [{ back: null, w: 1 }];
     // the last one makes sure that every Pokemon that may be there is in some scenario
     const top = l.slice(0, HIDE.max - 1), has = i => top.some(x => x.back.includes(i)), missing = [...new Set(l.flatMap(x => x.back))].filter(i => !has(i));
@@ -2464,16 +2463,16 @@
       .map(l => ({ lead: l, s: worth(l[0]) + worth(l[1]) - (l.some(hits) ? 0 : 0.8) })).sort((a, b) => b.s - a.s).map(x => x.lead);
   }
 
-  // The plan of a side with the four it brings, as data for the page ("Piano partita"): no game is played. four, foeFour: indexes of
-  // the team, foeFour only when the four of the foe are known (else its six count). finisher: the species the AI was playing for, if
+  // The plan of a side with the four it brings, as data for the page ("Piano partita"): no game is played. four: indexes of
+  // the team; of the foe its six count, as for the AI. finisher: the species the AI was playing for, if
   // known. mega: with two Mega Stones among the four, the species that Mega Evolved most often in the games: the plan is one that evolves it.
   // Returns { a, b } (b: the best plan of the other three, for when the first finisher has fallen, or null) and jobs (species -> its tasks).
   // a.fin: hits [[move, [foes it beats with it], stat it lowers on the user|'recharge'|'']], fast [foes outsped only thanks to the plan], wx [[species, [speed|move, name]]] who uses the weather.
   // now, soft, foes, psy: see below.
   const JOB_MOVES = ['fakeout', 'followme', 'ragepowder', 'tailwind', 'trickroom', 'helpinghand', 'taunt', 'encore', 'partingshot', 'reflect', 'lightscreen', 'willowisp', 'thunderwave', 'icywind', 'electroweb', 'wideguard'];
-  function matchPlan(battle, side, four, foeFour, finisher, mega) {
-    const all = side.pokemon, foe = side.foe, foeAll = foe.pokemon;
-    side.pokemon = four.map(i => all[i]); if (foeFour) foe.pokemon = foeFour.map(i => foeAll[i]);
+  function matchPlan(battle, side, four, finisher, mega) {
+    const all = side.pokemon, foe = side.foe;
+    side.pokemon = four.map(i => all[i]);
     try {
       let mine = side.pokemon; const foes = foe.pokemon, sp = i => i >= 0 && mine[i] ? mine[i].set.species : null, fo = j => foes[j].set.species;
       const two = mega && mine.filter(p => megaOf(battle, p)).length > 1, same = two ? gamePlans(battle, side, mine.findIndex(p => p.set.species === mega)) : [];
@@ -2513,7 +2512,7 @@
       side.pokemon = mine.filter((p, i) => i !== A.p); mine = side.pokemon;
       const rest = gamePlans(battle, side), B = rest.find(p => p.mega < 0 || A.mega < 0 || sp(p.mega) === a.mega) || null;
       return { a, b: tell(B), jobs };
-    } finally { side.pokemon = all; foe.pokemon = foeAll; }
+    } finally { side.pokemon = all; }
   }
 
   // ---------- lead trials: which lead pair works, from the first turns played on the engine ----------
@@ -2545,9 +2544,7 @@
     return Math.max(-1, Math.min(1, evaluate(b, SEARCH_DEFAULTS.race, SEARCH_DEFAULTS)));
   }
   // The leads worth trying: the first ones of the best plans (one per finisher), each with the four Pokemon of its plan.
-  const FIXED_LEAD = new WeakSet(); // sides whose pokemon are, for now, only the four fixed by the user, leads first
   function leadCandidates(battle, side) {
-    if (FIXED_LEAD.has(side)) return [{ lead: [0, 1], sub: [0, 1, 2, 3], plan: gamePlans(battle, side)[0] }];
     const plans = [], out = [], seen = new Set();
     for (const p of gamePlans(battle, side)) if (plans.length < PLAN.plans && !plans.some(q => q.p === p.p)) plans.push(p);
     const leads = plans.map(p => planLeads(battle, side, p));
@@ -2559,7 +2556,7 @@
   }
   function leadTable(battle) {
     const sets = battle.sides.map(s => s.pokemon.map(p => p.set));
-    const key = sets.map((x, i) => (FIXED_LEAD.has(battle.sides[i]) ? 'fixed:' : '') + x.map(setKey).join('/')).join('#');
+    const key = sets.map(x => x.map(setKey).join('/')).join('#');
     let T = LEADS.get(key);
     if (T) return T;
     ownCache(sets); // the caches of estimates do not know the spreads: never shared with another match-up
@@ -2627,15 +2624,7 @@
   // indexes of my team. The 4 must hold lead and must (the AI fills the free places), the lead pair is lead, the Mega is
   // mega when it holds a Mega Stone. A want that no choice of 4 can meet is ignored. want.plan (optional, from a saved match-up
   // marked by the player): the game plan to play with those 4, { p, speed, setter, grow, weather, wxSetter, veil } as in gamePlans.
-  // foeFour (optional): the four the foe brings, 0-based indexes of its team, the first two lead (fixed by the user): my four
-  // and my lead are chosen against those, and the battle is then played knowing them.
-  function chooseTeam(battle, side, rnd, want, foeFour) {
-    if (foeFour) {
-      const foe = side.foe, all = foe.pokemon;
-      KNOWN.add(side);
-      foe.pokemon = foeFour.map(i => all[i]); FIXED_LEAD.add(foe);
-      try { return chooseTeam(battle, side, rnd, want); } finally { foe.pokemon = all; FIXED_LEAD.delete(foe); }
-    }
+  function chooseTeam(battle, side, rnd, want) {
     if (!want && LEAD.per && battle.sides.every(s => s.pokemon.length >= 4)) want = trialLead(battle, side, rnd);
     const mine = side.pokemon, foes = side.foe.pokemon;
     const size = Math.min(mine.length, side.activeRequest && side.activeRequest.maxChosenTeamSize || 4);
@@ -2788,5 +2777,5 @@
   }
   if (g.PS && g.PS.Battle && !g.PS.Battle.prototype.__vgcFast) { g.PS.Battle.prototype.__vgcFast = true; fasterEvents(g.PS.Battle.prototype); }
 
-  g.VGCAI = { rngFrom, gameSeed, estimate, chooseTeam, chooseMoves, chooseSwitches, matchup, evaluate, solve, planTerm, SEARCH_DEFAULTS, LEAD, leadTable, PLAN, gamePlans, planLeads, matchPlan, GAME_PLAN, HIDE, foeBacks, KNOWN };
+  g.VGCAI = { rngFrom, gameSeed, estimate, chooseTeam, chooseMoves, chooseSwitches, matchup, evaluate, solve, planTerm, SEARCH_DEFAULTS, LEAD, leadTable, PLAN, gamePlans, planLeads, matchPlan, GAME_PLAN, HIDE, foeBacks };
 })(typeof window !== 'undefined' ? window : globalThis);
