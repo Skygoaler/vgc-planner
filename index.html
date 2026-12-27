@@ -537,7 +537,7 @@ header.mt-head p{margin-inline:auto}
 .cb-btn::before{content:"";display:block;margin:auto;width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg)}
 .cb.open .cb-btn::before{transform:translateY(2px) rotate(-135deg)}
 .cb input:disabled+.cb-btn{display:none}
-.cb-list{position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);max-height:300px;overflow:auto;margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.28)}
+.cb-list{position:absolute;z-index:70;max-height:300px;overflow:auto;margin:0;padding:4px;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.28)}
 .cb-opt{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 8px;border-radius:7px;cursor:pointer;color:var(--ink);font-size:14.5px}
 .cb-opt[aria-selected="true"],.cb-opt:hover{background:var(--accent-soft)}
 .cb-opt.cur .cb-t{font-weight:700}
@@ -1728,13 +1728,27 @@ var READY=Promise.all([
   function fld(label,input,hintId){var f=el('div','fld'),c=input.querySelector?input.querySelector('input,select')||input:input,l=el('label','',label);if(c.id)l.htmlFor=c.id;f.append(l,input);var h=el('span','hint');if(hintId)h.id=hintId;f.appendChild(h);return f}
   function inp(id,list,val){var i=document.createElement('input');i.id=id;if(list)i.setAttribute('list',list);i.value=val||'';i.autocomplete='off';i.spellcheck=false;return i}
   /* menu a tendina in cui si può scrivere: filtra mentre scrivi, frecce + Invio, Esc chiude.
-     opts() -> [{t:testo, ico:fn->nodo, sub:fn->nodo}]; commit(testo) valida e salva (anche per il testo scritto a mano) */
+     opts() -> [{t:testo, ico:fn->nodo, sub:fn->nodo}]; commit(testo) valida e salva (anche per il testo scritto a mano).
+     Finché è aperta la lista sta in <body>, come in mselect: il clip-path delle .card non la taglia. cbCur = la lista aperta. */
+  var cbCur=null;
+  function cbClose(){if(cbCur)cbCur.close()}
+  addEventListener('resize',function(){if(cbCur)cbCur.place()});addEventListener('hashchange',cbClose);
   function combo(id,val,opts,commit){
     var w=el('div','cb'),i=inp(id,null,val),lb=el('ul','cb-list'),btn=el('button','cb-btn'),items=[],act=-1;
     lb.id=id+'-lb';lb.setAttribute('role','listbox');lb.hidden=true;
     i.setAttribute('role','combobox');i.setAttribute('aria-autocomplete','list');i.setAttribute('aria-expanded','false');i.setAttribute('aria-controls',lb.id);
     btn.type='button';btn.tabIndex=-1;btn.setAttribute('aria-label','Apri l’elenco');
-    function show(b){lb.hidden=!b;i.setAttribute('aria-expanded',String(b));w.classList.toggle('open',b);if(!b)i.removeAttribute('aria-activedescendant')}
+    var api={close:function(){show(false)},place:place};lb.onmousedown=function(e){e.preventDefault()};
+    function show(b){
+      if(b){if(cbCur!==api)cbClose();cbCur=api;if(!lb.isConnected)document.body.appendChild(lb)}else{lb.remove();if(cbCur===api)cbCur=null}
+      lb.hidden=!b;i.setAttribute('aria-expanded',String(b));w.classList.toggle('open',b);if(b)place();else i.removeAttribute('aria-activedescendant');
+    }
+    /* sotto il campo; sopra se sotto non c'è posto (140 = altezza delle barre fisse in alto) */
+    function place(){
+      var r=i.getBoundingClientRect(),vh=window.visualViewport?visualViewport.height:innerHeight,below=vh-r.bottom-12,above=r.top-140,up=below<240&&above>below;
+      lb.style.maxHeight=Math.max(120,Math.min(320,up?above:below))+'px';lb.style.width=r.width+'px';lb.style.left=r.left+scrollX+'px';
+      lb.style.top=(up?r.top-4-lb.offsetHeight:r.bottom+4)+scrollY+'px';
+    }
     function render(all){
       var q=all?'':i.value.trim().toLowerCase(),cur=i.value.trim().toLowerCase();
       items=opts().filter(function(x){return !q||x.t.toLowerCase().indexOf(q)>-1});
@@ -1767,7 +1781,7 @@ var READY=Promise.all([
     i.onblur=function(){show(false)};
     i.onchange=function(){commit(i.value)};
     btn.onmousedown=function(e){e.preventDefault();if(lb.hidden){if(document.activeElement===i)render(true);else i.focus()}else show(false)};
-    w.append(i,btn,lb);return w;
+    w.append(i,btn);return w;
   }
   function natSub(k){var n=NAT[k],f=document.createDocumentFragment();if(!n.length){f.appendChild(document.createTextNode('neutra'));return f}f.append(el('span','up','+'+STL[STK.indexOf(n[0])]),el('span','dn','−'+STL[STK.indexOf(n[1])]));return f}
   function hint(id,parts,err){var h=$(id);if(!h)return;h.textContent='';h.className='hint'+(err?' err':'');parts.forEach(function(p){h.append(typeof p==='string'?document.createTextNode(p):p)})}
@@ -1809,7 +1823,7 @@ var READY=Promise.all([
     var g=el('div','ed-grid');g.appendChild(fld('Pokémon',speciesCombo('',addSpecies),'h-sp'));
     ed.append(top,g);
   }
-  function drawEditor(){
+  function drawEditor(){cbClose();
     var ed=$('editor');ed.textContent='';
     if(sel===NEW&&team.length<6){ed.hidden=false;drawNew(ed);return}
     if(sel<0||!team[sel]){ed.hidden=true;return}
