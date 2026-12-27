@@ -599,6 +599,25 @@ header.mt-head p{margin-inline:auto}
 .sq-side-h{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;font-size:14.5px}
 .sq-side-h .btn{min-height:36px;padding:0 10px;font-size:13px}
 .sq-side .calc-note{margin:0}
+/* «Il tuo piano»: la nota del giocatore e gli ordini che ne legge la pagina */
+.nt{display:flex;flex-direction:column;gap:10px;min-width:0}
+.nt textarea{width:100%;min-height:88px;max-height:50vh;field-sizing:content;resize:vertical;font:16px/1.45 var(--f-body);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
+.nt textarea:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 2px var(--accent-soft)}
+.nt .calc-note{margin:0;overflow-wrap:anywhere}.nt .calc-note.stale span{display:block}
+.nt-l{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px}
+.nt-l:empty{display:none}
+.nt-l>li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:6px 8px 6px 12px;font-size:14.5px}
+.nt-l>li+li{border-top:1px solid var(--line)}
+.nt-l>li::before{content:"✓";color:var(--accent);font-weight:700}
+.nt-l>li.bad::before{content:"!";color:var(--warn)}
+.nt-l>li.gone::before{content:"–";color:var(--ink2)}.nt-l>li.gone>span:first-child{color:var(--ink2);text-decoration:line-through}
+.nt-l small.nt-off{grid-column:2/-1}
+.nt-l small{display:block;font-size:12.5px;color:var(--ink2)}.nt-l small.w{color:var(--warn);font-weight:600}
+.nt-act{display:flex;gap:4px;align-items:center}.nt-act .btn{min-height:36px;padding:0 10px;font-size:13px}
+.nt-ed{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));gap:10px;padding:6px 0 8px}
+.nt-ac .cb-opt{min-height:44px}.nt-ac .cb-opt .cb-t{flex:1 0 auto}.nt-ac .cb-opt .cb-s{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;display:block}
+.mu .nt-ask{grid-column:1/-1}.nt-ask p{margin:8px 0 0;font-weight:600}.nt-ask li{overflow-wrap:anywhere}.nt-ask-a{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.nt-res{border-top:0;padding-top:0}.nt-res .nt-l>li{grid-template-columns:auto minmax(0,1fr);padding:8px 12px}
 @media (max-width:560px){.sim-act .sim-n{flex-basis:100%}.sq-row>summary{position:relative}.sq-row>summary .inf{grid-column:1}}
 /* gruppo di matchup salvati insieme: sotto il nome una riga per ogni avversario */
 .grp-l{grid-column:1/-1;display:flex;flex-direction:column;gap:2px}
@@ -834,6 +853,7 @@ h1,h2,h3{font-style:italic}
     </div>
     <div class="sim-act sim-go"><button type="button" class="btn pri" id="recalc">Simula</button><button type="button" class="btn" id="sim-stop" hidden>Ferma</button></div>
     <div class="sim-prog" id="sim-prog" hidden><div class="track"><span id="sim-bar"></span></div><p id="sim-txt" aria-live="polite"></p></div>
+    <div class="alert nt-ask" id="nt-ask" role="alert" hidden></div>
     <p class="calc-note" id="calc-note"></p>
     <div class="thr-list" id="threats"></div>
   </div>
@@ -1041,6 +1061,8 @@ h1,h2,h3{font-style:italic}
 
 </div><!-- /.wrap -->
 
+<!-- traduttore delle note del giocatore («Il tuo piano», matchup specifici) -->
+<script src="tools/sim/notes.js"></script>
 <script>
 
 /* --- il mio team: tipi, nature, team di partenza --- */
@@ -2333,6 +2355,7 @@ var READY=Promise.all([
       c.append(top,wr,six);
     }
     if(rec&&rec.warn&&rec.warn.length)c.appendChild(el('p','calc-note stale',warnTxt(rec.warn).trim()));
+    if(rec&&rec.note)c.appendChild(drawNote(rec.note,t.n,!!rec.fixed));
     c.append(drawPlan(t));
     flowPair(t).forEach(function(x){c.appendChild(x)});
     if(!row)c.appendChild(detBox(t,rec,'Simulato'));
@@ -2576,6 +2599,7 @@ var READY=Promise.all([
   function simClamp(v){v=Math.round(+v);return Math.max(SMIN,Math.min(SMAX[SM.mode],v||SDEF[SM.mode]))}
   function busyTxt(){var x=simBusy();return x?(x===OPT.run?'È in corso «Ottimizza» per «':'È in corso la simulazione di «')+x.name+'»: quando finisce potrai avviarne un’altra.':''}
   function simUi(){
+    askHide();
     var spec=SM.mode==='spec',own=!!(sim||one.run),busy=!!simBusy(),inp=$('sim-n'),b=$('recalc');
     if($('sim-mode').value!==SM.mode)$('sim-mode').value=SM.mode;
     $('sim-mode').disabled=inp.disabled=busy;inp.max=SMAX[SM.mode];$('sim-max').textContent='(massimo '+SMAX[SM.mode]+')';
@@ -2716,8 +2740,239 @@ var READY=Promise.all([
   }
   function oppIds(e){return e.t.sets.map(function(o){return o.id}).filter(function(id){return S(id)})}
   function leadTxt(v){return nameOf(v[0])+' + '+nameOf(v[1])+' in lead, '+nameOf(v[2])+' + '+nameOf(v[3])+' in back'}
-  function drawRows(){
-    var box=$('sq-list');box.textContent='';if(!D||!teams[active])return;
+  /* --- «Il tuo piano»: la nota del giocatore, tradotta in ordini per l'IA da tools/sim/notes.js (VGCNotes) ---
+     N = {t: testo, e: [{k: ordine letto (NKEY), to: ordine corretto, null = tolto}]}, uno per riga e per team (rowPick(r).note).
+     Le correzioni restano finché quel pezzo di testo dà lo stesso ordine. Nella partita va solo ciò che è scritto a schermo */
+  var NMAX=3000,NNAMES=null;
+  /* un testo più lungo si legge fino all'ultima frase intera, e la pagina lo dice */
+  function noteText(t){if(t.length<=NMAX)return t;var a=t.slice(0,NMAX),k=Math.max(a.lastIndexOf('.'),a.lastIndexOf('\n'),a.lastIndexOf(';'));return a.slice(0,k+1)}
+  /* un piano c'è ma il traduttore non si è caricato: non si gioca senza dirlo */
+  function noteLost(N){return !window.VGCNotes&&!!N&&typeof N.t==='string'&&!!N.t.trim()}
+  /* ordine corretto a mano: null = tolto, altrimenti con i campi che il traduttore si aspetta */
+  function noteTo(o){
+    function refs(l){return l===undefined||Array.isArray(l)&&l.every(function(r){return Array.isArray(r)&&(r[0]===0||r[0]===1)&&typeof r[1]==='string'})}
+    function cond(c){return !c||[].concat(c).every(function(x){return x&&typeof x==='object'&&typeof x.k==='string'&&refs(x.who)&&refs(x.left)&&(!!x.who||!/^(ko|field|seen|hp|used|safe)$/.test(x.k))&&(x.k!=='or'||Array.isArray(x.list)&&x.list.length>0&&cond(x.list))})}
+    return o===null||!!o&&typeof o==='object'&&typeof o.t==='string'&&(o.t==='focus'||o.t==='spare'?!!o.foe:!!o.who)&&refs(o.who)&&refs(o.foe)&&refs(o.out)&&cond(o.when)&&cond(o.until);
+  }
+  function noteOn(N){return !!(window.VGCNotes&&N&&typeof N.t==='string'&&N.t.trim())}
+  /* la nota di un matchup salvato, che può arrivare da un backup scritto a mano: solo i campi buoni */
+  function noteClean(N){
+    if(!N||typeof N.t!=='string')return null;var A=function(x){return Array.isArray(x)?x:[]};
+    return {t:N.t.slice(0,4*NMAX),e:A(N.e).filter(function(x){return x&&typeof x.k==='string'&&noteTo(x.to)}),f:!!N.f,x:A(N.x).filter(Array.isArray).map(function(x){return [String(x[0]||''),String(x[1]||'')]}),o:A(N.o).filter(function(x){return x&&typeof x.s==='string'})};
+  }
+  function noteKey(o){var x=clone(o);delete x.src;delete x.warn;return (o.src||'')+'|'+JSON.stringify(x)}
+  /* i due team come li vuole il traduttore, nello stesso ordine di simMine() e simOpp(): gli indici degli ordini sono i loro */
+  function noteCtx(e){
+    if(!NNAMES||NNAMES.d!==D){NNAMES={d:D,n:{},m:{}};Object.keys(D.species).forEach(function(k){NNAMES.n[k]=D.species[k][0]});Object.keys(D.moves).forEach(function(k){NNAMES.m[k]=[D.moves[k][0],D.moves[k][2]]})}
+    function one(id,item,mvs){
+      var s=S(id),b=isMega(s)?S(s.base)||s:s,mega=isMega(s)||!!item&&Object.keys(D.species).some(function(k){var a=D.species[k];return a[8]===b.id&&a[4]===item});
+      return {id:b.id,name:b.name,moves:mvs.filter(function(m){return D.moves[m]}),mega:mega};
+    }
+    var me=team.filter(function(x){return S(x.s)&&x.mv.map(mv).filter(Boolean).length}),foe=e.t.sets.filter(function(o){return S(o.id)});
+    function by(l,k){return function(id){return l.filter(function(x){return baseId(x[k])===id})[0]}}
+    var M=by(me,'s'),F=by(foe,'id');
+    return {me:me.map(function(x){return one(x.s,x.item,x.mv)}),foe:foe.map(function(o){return one(o.id,o.item,o.mv||[])}),moves:NNAMES.m,names:NNAMES.n,
+      immune:function(m,f,my){
+        var x=mv(m),d=F(f),a=M(my);if(!x||x.cat==='St'||!d)return false;var b=S(baseId(d.id)),ab=a?a.ab||'':'';
+        return eff(mvType(x,ab),b.types,d.ab&&b.abs.indexOf(d.ab)>-1?d.ab:b.abs[0],x,ab)===0;
+      }};
+  }
+  /* {ctx, list: [{o, k, was, ed: corretto, ok}], gone: [ordini tolti], rest, want} */
+  function noteRead(e,N){
+    var c=noteCtx(e),p=VGCNotes.parse(noteText(N.t),c),fix={},list=[],gone=[];
+    if(N.t.length>NMAX)p.rest.push({text:'',why:'Il piano è troppo lungo: ho letto solo i primi '+NMAX+' caratteri.'});
+    (N.e||[]).forEach(function(x){if(x&&typeof x.k==='string'&&noteTo(x.to))fix[x.k]=x});
+    p.orders.forEach(function(o){
+      var k=noteKey(o),f=fix[k],x={o:o,k:k,was:o,ed:false,ok:VGCNotes.valid(o,c)};
+      if(f&&!f.to){gone.push(x);return}
+      if(f)try{var ok=VGCNotes.valid(f.to,c);if(VGCNotes.say(f.to,c)){x.o=f.to;x.ok=ok;x.ed=true}}catch(err){}
+      list.push(x);
+    });
+    var ok=list.filter(function(x){return x.ok}).map(function(x){return x.o});
+    return {ctx:c,list:list,gone:gone,rest:p.rest,ok:ok,want:VGCNotes.want(ok,c)};
+  }
+  /* per il worker e per il matchup salvato; null senza una nota. rec = {t, e, f: dice chi portare, o: [{s: frase, h: battaglia, g, w, e}], x: [[testo, perché]]} */
+  function noteJob(e,N){
+    if(!noteOn(N))return null;
+    var R=noteRead(e,N),j=VGCNotes.job(R.ok,R.ctx);
+    return {job:j,rec:{t:N.t,e:N.e||[],f:!!j.want,x:R.rest.filter(function(x){return x.why!=='reason'&&x.why!=='foe'}).map(function(x){return [x.text,x.why]}).concat((R.want&&R.want.warn||[]).map(function(w){return ['',w]})),
+      o:R.ok.map(function(o){return {s:VGCNotes.say(o,R.ctx),h:VGCNotes.inBattle(o)?o.t==='mega'?o.how:o.t:''}})}};
+  }
+  /* quante volte è capitato ogni ordine (r.orders del worker: solo quelli di battaglia, nello stesso ordine) */
+  function noteDone(rec,orders){if(!rec)return null;var k=0;rec.o.forEach(function(x){if(!x.h)return;var q=orders&&orders[k++];if(q){x.g=q.g;x.w=q.w;if(q.e!=null)x.e=q.e}});return rec}
+  function noteBad(x){return x[0]?'«'+x[0]+'»: '+(x[1]?x[1].replace(/\.$/,'')+'.':'non l’ho capito, l’IA non lo segue.'):x[1]}
+  /* ciò che nel piano di una riga l'IA non seguirà: frasi non capite e ordini da completare */
+  function noteMiss(r){var P=rowPick(r);return noteMissOf(r.e,P.note,pickState(P.v)==='full')}
+  function noteMissOf(e,N,full){
+    if(!noteOn(N)||simMine().count<4)return [];var R=noteRead(e,N);
+    return R.rest.filter(function(x){return x.why!=='reason'&&x.why!=='foe'}).map(function(x){return noteBad([x.text,x.why])})
+      .concat(R.list.filter(function(x){return !x.ok}).map(function(x){return '«'+VGCNotes.say(x.o,R.ctx).trim()+'»: da completare, così l’IA non lo segue.'}))
+      .concat(full?[]:R.want&&R.want.warn||[]);
+  }
+  function noteWarn(b,L,many,fixT,fix,go){
+    b.appendChild(el('b','','Alcune parti del tuo piano non sono chiare: l’IA non le seguirà.'));
+    L.forEach(function(x){
+      if(many)b.appendChild(el('p','','Contro '+oppName(x.e)));
+      var u=el('ul');x.l.slice(0,3).forEach(function(t){u.appendChild(el('li','',t))});if(x.l.length>3)u.appendChild(el('li','','Altri '+(x.l.length-3)));b.appendChild(u);
+    });
+    var a=el('div','nt-ask-a'),f=el('button','btn pri',fixT),ok=el('button','btn','Simula lo stesso');f.type=ok.type='button';f.onclick=fix;ok.onclick=go;a.append(f,ok);b.appendChild(a);
+  }
+  /* prima di simulare: true se c'è qualcosa di non capito e il giocatore deve ancora decidere. Per lo stesso testo si chiede una volta sola */
+  var askOk='';
+  function askHide(){var b=$('nt-ask');b.hidden=true;b.textContent=''}
+  function noteAsk(go){
+    var L=one.rows.map(function(r){return {r:r,l:noteMiss(r)}}).filter(function(x){return x.l.length}),key=JSON.stringify(L.map(function(x){return [x.r.uid,x.l]})),b=$('nt-ask');askHide();
+    if(!L.length||key===askOk)return false;
+    noteWarn(b,L.map(function(x){return {e:x.r.e,l:x.l}}),one.rows.length>1,'Correggi il piano',
+      function(){var r=L[0].r;askHide();r.open=true;drawRows();var d=$('sq-list').children[one.rows.indexOf(r)];setTimeout(function(){var t=d&&d.querySelector('.nt textarea');if(t){t.focus();t.scrollIntoView({block:'center'})}},0)},
+      function(){askOk=key;askHide();go()});
+    b.hidden=false;b.scrollIntoView({block:'nearest'});return true;
+  }
+  /* suggerimenti mentre si scrive nel piano: i Pokémon dei due team e le mosse, le mie prima. Frecce + Invio, oppure Tab per il primo; Esc chiude */
+  var AC_SKIP=' prima parti parte si no fa fai me te ci va vai ho entra entrano volta come ora gli tra tre sta sto ho hai se poi porta metti mette ogni fino solo con ma pero questo sua suo mio mia in con per non da di il la le lo se su al ma ha tu io mi ne un poi che del dal sul ai ed ';
+  function noteAuto(ta,r){
+    var lb=el('ul','cb-list nt-ac'),id='nt-ac-'+r.uid,items=[],act=-1,from=0,sp=-1;lb.id=id;lb.hidden=true;lb.setAttribute('role','listbox');lb.setAttribute('aria-label','Suggerimenti');
+    ta.setAttribute('aria-autocomplete','list');ta.setAttribute('aria-controls',id);
+    lb.onmousedown=function(e){e.preventDefault()};
+    var api={close:function(){show(false)},place:place};
+    function show(b){
+      if(b){if(cbCur!==api)cbClose();cbCur=api;if(!lb.isConnected)document.body.appendChild(lb);lb.hidden=false;place()}
+      else{lb.hidden=true;lb.remove();if(cbCur===api)cbCur=null;act=-1;ta.removeAttribute('aria-activedescendant')}
+    }
+    /* accanto alla riga che si scrive: una copia invisibile della casella dice dove cade il cursore */
+    function place(){
+      var c=getComputedStyle(ta),m=el('div'),k=el('span','','.'),R=ta.getBoundingClientRect(),q;
+      ['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','paddingTop','paddingLeft','paddingRight','borderTopWidth','borderLeftWidth','borderRightWidth','boxSizing'].forEach(function(p){m.style[p]=c[p]});
+      m.style.cssText+=';position:absolute;left:0;top:0;visibility:hidden;border-style:solid;white-space:pre-wrap;overflow-wrap:break-word;width:'+R.width+'px';
+      m.textContent=ta.value.slice(0,from);m.appendChild(k);document.body.appendChild(m);q={x:k.offsetLeft,y:k.offsetTop,h:k.offsetHeight};m.remove();
+      var y=R.top+q.y-ta.scrollTop,W=document.documentElement.clientWidth,w=Math.min(320,W-24),vh=window.visualViewport?visualViewport.height:innerHeight,below=vh-y-q.h-12,above=y-140;
+      lb.style.width=w+'px';lb.style.left=Math.max(12,Math.min(R.left+q.x-8,W-w-12))+scrollX+'px';lb.style.maxHeight='none';
+      var up=below<lb.offsetHeight&&above>below;lb.style.maxHeight=Math.max(120,up?above:below)+'px';
+      lb.style.top=(up?y-4-lb.offsetHeight:y+q.h+4)+scrollY+'px';
+    }
+    function norm(t){return t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'')}
+    function names(){
+      var c=noteCtx(r.e),M={},P={},l=[];
+      [c.me,c.foe].forEach(function(t,k){t.forEach(function(p){
+        if(P[p.id])P[p.id].sub='tuo e suo';else l.push(P[p.id]={t:p.name,mon:p.id,sub:k?'suo':'tuo',o:0});
+        p.moves.forEach(function(m){if(M[m]){if(M[m].k===k)M[m].who.push(p.name)}else M[m]={t:NNAMES.m[m][0],k:k,who:[p.name],o:1+k}});
+      })});
+      Object.keys(M).forEach(function(m){var x=M[m];x.sub=(x.k?'suo ':'')+x.who[0]+(x.who.length>1?' +'+(x.who.length-1):'');l.push(x)});
+      return l;
+    }
+    function find(){
+      items=[];var e=ta.selectionStart;if(e!==ta.selectionEnd||/[\p{L}\d]/u.test(ta.value.charAt(e)))return;
+      var seg=/[^\n.,;:()+\/!?]*$/.exec(ta.value.slice(0,e))[0],w=[],rx=/[^\s]+/g,m,l=null;while((m=rx.exec(seg)))w.push(e-seg.length+m.index);
+      for(var n=Math.min(3,w.length);n>0&&!items.length;n--){
+        var a=w[w.length-n],q=norm(ta.value.slice(a,e)),word=ta.value.slice(a,e).trim().toLowerCase();if(q.length<2||n===1&&AC_SKIP.indexOf(' '+word+' ')>-1)continue;
+        l=l||names();
+        if(l.some(function(x){return norm(x.t)===q})){items=[];return}
+        items=l.map(function(x){var p=norm(x.t).indexOf(q)===0?0:n===1&&q.length>2&&x.t.split(/[ -]/).slice(1).some(function(y){return norm(y).indexOf(q)===0})?1:2;return {x:x,p:p}})
+          .filter(function(y){return y.p<2}).sort(function(b,c){return b.p-c.p||b.x.o-c.x.o||(b.x.t<c.x.t?-1:1)}).slice(0,5).map(function(y){return y.x});
+        from=a;
+      }
+    }
+    function render(){
+      find();if(!items.length){show(false);return}
+      lb.textContent='';act=-1;ta.removeAttribute('aria-activedescendant');
+      items.forEach(function(x,k){
+        var li=el('li','cb-opt');li.id=id+'-'+k;li.setAttribute('role','option');li.setAttribute('aria-selected','false');
+        if(x.mon)li.appendChild(sprById(x.mon,''));li.append(el('span','cb-t',x.t),el('span','cb-s',x.sub));li.onclick=function(){pick(k)};lb.appendChild(li);
+      });
+      show(true);
+    }
+    function hl(k){if(lb.children[act])lb.children[act].setAttribute('aria-selected','false');act=(k+items.length)%items.length;var o=lb.children[act];o.setAttribute('aria-selected','true');ta.setAttribute('aria-activedescendant',o.id);o.scrollIntoView({block:'nearest'})}
+    function pick(k){
+      var x=items[k],e=ta.selectionEnd,from0=from;if(!x)return;show(false);var t=x.t+(/^[\s.,;:)]/.test(ta.value.slice(e))?'':' ');ta.focus();ta.setSelectionRange(from,e);
+      if(!document.execCommand('insertText',false,t)){ta.setRangeText(t,from,e,'end');ta.dispatchEvent(new Event('input',{bubbles:true}))} /* così Ctrl+Z funziona */
+      sp=/ $/.test(t)?from0+t.length-1:-1;
+    }
+    /* «Raichu .» → «Raichu.»: il segno prende il posto dello spazio messo dal suggerimento */
+    ta.addEventListener('beforeinput',function(e){if(sp>-1&&e.data&&/^[.,;:)]/.test(e.data)&&ta.selectionStart===sp+1&&ta.selectionEnd===sp+1)ta.setSelectionRange(sp,sp+1)});
+    ta.addEventListener('input',function(){sp=-1;render()});
+    ta.addEventListener('blur',function(){show(false)});ta.addEventListener('scroll',function(){show(false)});
+    ta.addEventListener('click',function(){if(!lb.hidden)show(false)});
+    ta.addEventListener('keydown',function(e){
+      if(lb.hidden||e.isComposing)return;
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();hl(e.key==='ArrowDown'?act+1:act<0?-1:act-1)}
+      else if(e.key==='Enter'&&act>-1||e.key==='Tab'&&!e.shiftKey){e.preventDefault();pick(act>-1?act:0)}
+      else if(e.key==='Escape'){e.preventDefault();show(false)}
+      else if(/^(ArrowLeft|ArrowRight|Home|End)$/.test(e.key))show(false);
+    });
+  }
+  function noteBox(host,r){
+    var b=el('div','nt'),ta=el('textarea'),ul=el('ul','nt-l'),bad=el('p','calc-note stale'),inf=el('p','calc-note'),tm=0,open=null,last='';
+    noteAuto(ta,r);ta.setAttribute('aria-label','Il tuo piano');ta.placeholder='Es. Parti con Raichu e Basculegion, dietro Pelipper e Archaludon. Megaevolvi Raichu solo dopo il KO del suo Archaludon.';
+    var how=el('details','info'),hd=el('div');how.append(el('summary','','Come funziona'),hd);
+    ['Puoi dire chi parte e chi resta dietro, quando megaevolvere, che mossa usare e su chi, chi colpire per primo, chi conservare o far entrare. Le condizioni possono essere un turno, un KO, un Pokémon in campo, il meteo, Tailwind o Trick Room.',
+     'Scrivi una cosa per frase. Sotto vedi ciò che l’IA seguirà: puoi correggerlo o toglierlo. Il piano vale in tutte le partite; dove non dice nulla sceglie l’IA. L’avversario non lo conosce.'].forEach(function(t){hd.appendChild(el('p','',t))});
+    ul.setAttribute('aria-label','Ordini per l’IA');bad.setAttribute('role','status');b.append(ta,ul,bad,inf,how);host.appendChild(b);
+    function N(){var P=rowPick(r);return P.note||(P.note={t:'',e:[]})}
+    function edit(k,to){var n=N();n.e=n.e.filter(function(x){return x.k!==k});if(to!==undefined)n.e.push({k:k,to:to});draw();r.sync();oneNote();back(k)}
+    /* la riga si ridisegna: il focus torna sul suo pulsante */
+    function back(k){[].forEach.call(ul.children,function(li){if(li._k===k){var x=li.querySelector('.nt-act .btn');if(x)x.focus()}})}
+    function line(x,gone){
+      var li=el('li',gone?'gone':x.ok?'':'bad'),tx=el('span','',VGCNotes.say(x.o,R.ctx)),ac=el('span','nt-act'),a=el('button','btn'),q,say=tx.textContent;li._k=x.k;li.appendChild(tx);if(!gone&&x.o.skip&&x.o.skip.length)tx.appendChild(el('small','',(x.o.skip.length>1?'Parole ignorate: ':'Parola ignorata: ')+x.o.skip.map(function(w){return '«'+w+'»'}).join(', ')));a.type='button';
+      if(gone){a.textContent='Rimetti';a.setAttribute('aria-label','Rimetti: '+say);a.onclick=function(){edit(x.k)};ac.appendChild(a);li.appendChild(ac);return li}
+      if(!x.ok)tx.appendChild(el('small','w','Da completare: così l’IA non lo segue.'));else if(x.o.warn)tx.appendChild(el('small','w',x.o.warn));if(x.ed)tx.appendChild(el('small','','Corretto da te'));
+      a.textContent=open===x.k?'Chiudi':'Correggi';a.setAttribute('aria-expanded',open===x.k);a.setAttribute('aria-label',a.textContent+': '+say);a.onclick=function(){open=open===x.k?null:x.k;draw();back(x.k)};
+      q=el('button','sq-x','×');q.type='button';q.title='Togli';q.setAttribute('aria-label','Togli: '+say);q.onclick=function(){open=null;edit(x.k,null)};
+      ac.append(a,q);li.appendChild(ac);
+      if(open===x.k){
+        var ed=el('div','nt-ed');li.appendChild(ed);
+        VGCNotes.fields(x.o,R.ctx).forEach(function(f){
+          var l=el('label','fld'),sl=el('select'),op=f.opts;l.append(el('span','',f.label),sl);sl.dataset.k=f.k;
+          if(!op.some(function(o){return o[0]===f.v}))op=[[f.v||'','Scegli']].concat(op);
+          op.forEach(function(o){var y=el('option','',o[1].charAt(0).toUpperCase()+o[1].slice(1));y.value=o[0];sl.appendChild(y)});sl.value=f.v||'';
+          sl.onchange=function(){edit(x.k,VGCNotes.set(x.o,f.k,sl.value));var z=ul.querySelector('select[data-k="'+f.k+'"]');if(z&&z.nextElementSibling)z.nextElementSibling.focus()};
+          ed.appendChild(l);
+        });
+        if(x.ed){var u=el('button','btn','Torna a come l’ho scritto');u.type='button';u.style.alignSelf='end';u.onclick=function(){edit(x.k)};ed.appendChild(u)}
+      }
+      return li;
+    }
+    var R=null,at=null;
+    function draw(){
+      var n=N();ul.textContent='';bad.textContent=inf.textContent='';R=null;mselect.gc();
+      if(ta.value!==n.t&&document.activeElement!==ta)ta.value=n.t;
+      last=n.t+JSON.stringify(team);if(!noteOn(n))return;
+      if(simMine().count<4){bad.textContent='Per leggere il piano servono almeno 4 Pokémon con almeno una mossa nel tuo team.';return}
+      R=noteRead(r.e,n);
+      R.list.forEach(function(x){ul.appendChild(line(x))});R.gone.forEach(function(x){ul.appendChild(line(x,true))});
+      [].forEach.call(ul.querySelectorAll('select'),function(x){mselect(x)});
+      R.rest.filter(function(x){return x.why!=='reason'&&x.why!=='foe'}).map(function(x){return [x.text,x.why]}).concat((R.want&&R.want.warn||[]).map(function(w){return ['',w]})).forEach(function(x){bad.appendChild(el('span','',noteBad(x)))});
+      var why=R.rest.filter(function(x){return x.why==='reason'}),foe=R.rest.filter(function(x){return x.why==='foe'}),t=[];
+      if(why.length)t.push('Letto come motivo, non cambia la partita: '+why.map(function(x){return '«'+x.text+'»'}).join(', ')+'.');
+      if(foe.length)t.push('Sul gioco dell’avversario, che sceglie da solo: '+foe.map(function(x){return '«'+x.text+'»'}).join(', ')+'.');
+      if(R.want&&!R.want.none&&pickState(rowPick(r).v)==='full')t.push('I 4 di «Scelta lead» hanno la precedenza sul piano.');
+      inf.textContent=t.join(' ');
+    }
+    function read(){clearTimeout(tm);if(at&&at!==teams[active].id){at=null;return}var n=N();if(n.t===ta.value&&R)return;n.t=ta.value;open=null;draw();r.sync();oneNote()}
+    ta.oninput=function(){at=teams[active].id;clearTimeout(tm);tm=setTimeout(read,300)};ta.onchange=read;
+    /* il team o la riga è cambiata: si rilegge; mai mentre si scrive */
+    return function(){var n=N();if(document.activeElement===ta&&ta.value!==n.t)return;var p=pickState(rowPick(r).v);if(last!==n.t+JSON.stringify(team)||b.dataset.p!==p){b.dataset.p=p;draw()}};
+  }
+  /* nella scheda del matchup: gli ordini seguiti, in quante partite sono capitati e come sono andate */
+  function drawNote(N,n,fixed){
+    N=noteClean(N);if(!N)return el('span');
+    var b=el('section','plan nt nt-res'),ul=el('ul','nt-l');b.setAttribute('aria-label','Il piano che hai scritto');b.appendChild(el('h4','','Il piano che hai scritto'));
+    (N.o||[]).forEach(function(x){
+      var off=fixed&&!x.h,li=el('li',off?'gone':''),tx=el('span','',x.s),d=x.h==='must'||x.h==='may';li.appendChild(tx);
+      if(off)li.appendChild(el('small','nt-off','Non usato: hanno la precedenza i 4 di «Scelta lead».'));
+      if(x.h&&x.g!=null)tx.appendChild(el('small','',!x.g?(d?'Mai possibile con lui in campo, in ':'Mai capitato in ')+n+' partite':(d?'Possibile con lui in campo in ':'Seguito in ')+x.g+' partite su '+n+(d?', megaevoluto in '+(x.e||0):'')+' · vinte '+x.w+' ('+pctOf(x.w,x.g)+'%)'));
+      ul.appendChild(li);
+    });
+    b.appendChild(ul);
+    if((N.x||[]).length){var p=el('p','calc-note stale');N.x.forEach(function(x){p.appendChild(el('span','',noteBad(x)))});b.appendChild(p)}
+    var d=el('details','info'),q=el('div');d.append(el('summary','','Testo'),q);q.appendChild(el('p','',N.t));b.appendChild(d);
+    return b;
+  }
+  var rowsUp=null; /* le righe a schermo: team e avversari */
+  function drawRows(soft){
+    var box=$('sq-list'),key=teams[active]&&teams[active].id+' '+one.rows.map(function(r){return r.uid}).join(' ');
+    /* soft: a fine simulazione chi sta scrivendo in una riga non perde il posto */
+    if(soft&&key===rowsUp&&(box.contains(document.activeElement)||mselect.cur&&box.contains(mselect.cur.sel))){one.rows.forEach(function(r){r.sync()});return}
+    box.textContent='';rowsUp=key;if(!D||!teams[active])return;
     one.rows.forEach(function(r){box.appendChild(rowEl(r))});
   }
   function rowEl(r){
@@ -2725,20 +2980,21 @@ var READY=Promise.all([
     r.e.ids.forEach(function(id){mini.appendChild(sprById(id,nameOf(id)))});
     inf.append(el('b','',name),el('small','',r.e.who),lead);
     x.type='button';x.title='Togli';x.setAttribute('aria-label','Togli '+name);x.onclick=function(ev){ev.preventDefault();ev.stopPropagation();rowDel(r)};
-    var chev=el('span','sq-chev');chev.title='Scelta lead';act.append(x,chev);sm.append(mini,inf,act);d.appendChild(sm);
+    var chev=el('span','sq-chev');chev.title='Il tuo piano e scelta lead';act.append(x,chev);sm.append(mini,inf,act);d.appendChild(sm);
     var sides=null;
     r.sync=function(){
-      var P=rowPick(r),a=pickState(P.v),b=pickState(r.opick);
+      var P=rowPick(r),a=pickState(P.v),b=pickState(r.opick),nt=noteOn(P.note)&&simMine().count>3?noteRead(r.e,P.note):null,nw=nt&&nt.want&&nt.want.lead||[];
       lead.className=a==='part'||b==='part'?'bad-tag':'';
       lead.textContent=a==='part'||b==='part'?'Scelta lead da completare':
-        'Lead: '+(a==='full'?nameOf(P.v[0])+' + '+nameOf(P.v[1]):'sceglie l’IA')+(b==='full'?' · suoi: '+nameOf(r.opick[0])+' + '+nameOf(r.opick[1]):'');
+        'Lead: '+(a==='full'?nameOf(P.v[0])+' + '+nameOf(P.v[1]):nw.length?nw.map(nameOf).join(' + '):'sceglie l’IA')+(b==='full'?' · suoi: '+nameOf(r.opick[0])+' + '+nameOf(r.opick[1]):'')+(nt?' · piano: '+(nt.ok.length===1?'1 ordine':nt.ok.length+' ordini'):'');
       if(sides)sides.forEach(function(s){s()});
     };
     d.addEventListener('toggle',function(){
       r.open=d.open;if(!d.open||sides)return;
-      var body=el('div','mu-body sq-lead'),g=el('div','sq-sides');
+      var body=el('div','mu-body sq-lead'),g=el('div','sq-sides'),nb=el('div');
+      if(window.VGCNotes)body.append(el('h4','','Il tuo piano'),el('p','one-pick-sub','Scrivi come vuoi giocare questo matchup: l’IA lo segue.'),nb);
       body.append(el('h4','','Scelta lead'),el('p','one-pick-sub','I primi due in lead, gli altri in back. L’altra IA li scopre solo in partita.'),g);d.appendChild(body);
-      sides=[leadSide(g,'Il tuo team',r,false),leadSide(g,'Avversario',r,true)];r.sync();
+      sides=[leadSide(g,'Il tuo team',r,false),leadSide(g,'Avversario',r,true)];if(window.VGCNotes)sides.push(noteBox(nb,r));r.sync();
     });
     r.sync();if(r.open)d.open=true;
     return d;
@@ -2811,14 +3067,17 @@ var READY=Promise.all([
     if(me.count<4){specMsg('Servono almeno 4 Pokémon con almeno una mossa'+(me.bad.length?': '+me.bad.join(', ')+' non ha mosse.':' per simulare una partita.'));return}
     var bad=one.rows.filter(function(r){return pickState(rowPick(r).v)==='part'||pickState(r.opick)==='part'})[0];
     if(bad){bad.open=true;drawRows();specMsg('Completa la «Scelta lead» contro '+oppName(bad.e)+', oppure lascia scegliere all’IA.');return}
+    if(one.rows.some(function(r){return noteLost(rowPick(r).note)})){specMsg('Non riesco a leggere «Il tuo piano»: ricarica la pagina e riprova.');return}
+    if(noteAsk(specStart))return;
     pickerOpen(false);
     oneRun({games:SM.n.spec,list:one.rows.map(function(r){var P=rowPick(r);
-      return {uid:r.uid,src:r.src,e:r.e,warn:r.warn,fixed:pickState(P.v)==='full'?P.v.slice():null,ofixed:pickState(r.opick)==='full'?r.opick.slice():null}})});
+      return {uid:r.uid,src:r.src,e:r.e,warn:r.warn,fixed:pickState(P.v)==='full'?P.v.slice():null,ofixed:pickState(r.opick)==='full'?r.opick.slice():null,note:P.note}})});
   }
   /* partite contro un elenco di avversari, uno per Web Worker (al massimo 4 insieme), seed fisso: da «Simula» o da «Risimula» di un matchup o gruppo salvato.
-     o = {list:[{uid, src, e, warn, fixed, ofixed}], games, redo (chiave del matchup salvato), onProg(done, tot), onDone(out, msg)}; out = [{r: record}|{error}], null se fermata */
+     o = {list:[{uid, src, e, warn, fixed, ofixed, note: {t, e}}], games, redo (chiave del matchup salvato), onProg(done, tot), onDone(out, msg)}; out = [{r: record}|{error}], null se fermata */
   function oneRun(o){
     var me=simMine(),mine=typeMine(),tid=teams[active].id,sig=JSON.stringify(team);
+    var notes=o.list.map(function(it){return noteJob(it.e,it.note)}); /* con il team di adesso, prima di ogni attesa */
     var run=one.run={o:o,tid:tid,name:tname||'Il mio team',w:[],d:o.list.map(function(){return 0}),out:[],left:o.list.length,me:me,sig:sig};
     oneProg();drawThreats();
     loadSets().then(function(){
@@ -2828,8 +3087,9 @@ var READY=Promise.all([
         if(fixed&&fixed.some(function(id){return me.ids.indexOf(id)<0})){warn.push('i tuoi 4 fissati non sono più tutti nel team: li sceglie l’IA');fixed=null}
         var job={type:'job',key:k,mine:me.text,opp:op.text,n:o.games,seed:1,names:['Il tuo team','Avversario'],ai:'smart',pick:fixed?fixed.map(function(id){return me.ids.indexOf(id)}):undefined};
         if(it.ofixed)job.oppPick=it.ofixed.map(function(id){return op.ids.indexOf(id)});
-        if(!fixed){var pf=rpPrefer(me.ids,e.ids);if(pf.length){job.prefer=pf;job.share=RP_SHARE}}
-        info[k]={e:e,os:textSig(op.text),guess:op.guess,warn:warn,fixed:fixed};todo.push(job);
+        var nj=notes[k];if(nj&&(nj.job.list.length||nj.job.want))job.orders=nj.job;
+        if(!fixed&&!(nj&&nj.job.want)){var pf=rpPrefer(me.ids,e.ids);if(pf.length){job.prefer=pf;job.share=RP_SHARE}}
+        info[k]={e:e,os:textSig(op.text),guess:op.guess,warn:warn,fixed:fixed,note:nj&&nj.rec};todo.push(job);
       });
       function next(w){var j=todo.shift();if(j)w.postMessage(j);else w.terminate()}
       function onMsg(ev){
@@ -2837,8 +3097,8 @@ var READY=Promise.all([
         if(m.type==='progress'){run.d[m.key]=m.done;oneProg();return}
         if(m.type!=='result'&&m.type!=='error')return;
         run.d[m.key]=o.games;run.left--;
-        run.out[m.key]=m.type==='error'?{error:oppName(it.e)+': '+m.error}:{uid:it.uid,fixed:!!f.fixed,best:f.fixed?null:onePickBest(m.r,me),
-          r:{tid:tid,sig:sig,at:Date.now(),games:o.games,src:it.src,item:simItem(f.e,m.r,me.ids),guess:f.guess,warn:f.warn,fixed:f.fixed,ofixed:it.ofixed||null,oe:oeOf(it.e),ai:AI_V,os:f.os}};
+        run.out[m.key]=m.type==='error'?{error:oppName(it.e)+': '+m.error}:{uid:it.uid,fixed:!!f.fixed,best:f.fixed||f.note&&f.note.f?null:onePickBest(m.r,me),
+          r:{tid:tid,sig:sig,at:Date.now(),games:o.games,src:it.src,item:simItem(f.e,m.r,me.ids),guess:f.guess,warn:f.warn,fixed:f.fixed,ofixed:it.ofixed||null,note:noteDone(f.note,m.r.orders),oe:oeOf(it.e),ai:AI_V,os:f.os}};
         oneProg();if(run.left)next(ev.target);else oneEnd(false);
       }
       var cores=Math.max(1,Math.min(4,(navigator.hardwareConcurrency||2)-1,todo.length));
@@ -2881,7 +3141,7 @@ var READY=Promise.all([
   /* righe, risultati e pulsante di salvataggio dei «Matchup specifici»; box = #threats */
   function drawSpec(box){
     if(META&&D&&one.filled!==META.updated){one.filled=META.updated;oneFillFilters();drawOneList()}
-    drawRows();oneMarks();
+    drawRows(true);oneMarks();
     var R=one.res[teams[active].id];if(!R||one.run&&!one.run.o.redo&&one.run.tid===R.tid)return;
     if(R.list.length===1)box.appendChild(drawThreat(R.list[0].item,false,R.list[0]));
     else{
@@ -2892,6 +3152,7 @@ var READY=Promise.all([
   }
   /* nota sotto i pulsanti; diventa «vecchia» appena il team cambia (la chiama anche changed()) */
   function oneNote(){
+    askHide();
     if(SM.mode!=='spec')return;
     var n=$('calc-note'),R=one.res[teams[active].id];n.className='calc-note';
     if(one.run&&one.run.tid===teams[active].id){n.textContent='Simulazione in corso. Puoi continuare a usare la pagina.';return}
@@ -2918,6 +3179,7 @@ var READY=Promise.all([
      Nell'artefatto: un documento per matchup, team/list/mu/<id> = {tid, at, data: JSON del record} (testo: le flowchart hanno liste annidate).
      Fuori: IndexedDB «vgc-planner», archivio «matchups». Si salva subito, con il pulsante: non passa dal salvataggio dei team.
      record = {id, tid, at, sig (team al momento della simulazione), src, games, fixed (id di lead e back scelti, o null), ofixed (lo stesso per l'avversario), guess, warn,
+       note (il piano scritto dal giocatore con gli ordini seguiti, vedi noteJob; manca senza una nota),
        oe (l'avversario: {key, who, t:{sets, …}, ids, also}, per «Ricalcola»; manca nei matchup salvati prima), item (simItem),
        g ({id, k}: gruppo di matchup salvati insieme e posto nel gruppo; manca nei matchup salvati da soli),
        f (id della cartella; manca = nessuna), learn (quando è stato segnato «l'IA impara da questo matchup», in ms; manca = no: lo legge chi istruisce l'IA)}
@@ -3010,7 +3272,7 @@ var READY=Promise.all([
   }
   function muKey(recs){return recs[0].g&&recs.length>1?recs[0].g.id:recs[0].id}
   /* «Risimula» di un matchup vecchio o di un gruppo intero (recs = i suoi record): stessi avversari e stesso campione, con il team di adesso.
-     Lead e back: quelli scelti ora per lo stesso avversario nei «Matchup specifici», altrimenti quelli salvati */
+     Lead, back e piano scritto: quelli di ora per lo stesso avversario nei «Matchup specifici», altrimenti quelli salvati */
   function muRedoBtn(recs){
     var L=recs.map(muOppOf),key=muKey(recs),b=el('button','btn redo','Risimula'),mine=function(){return one.run&&one.run.o.redo===key};b.type='button';b.dataset.mu=key;
     if(L.some(function(o){return !o})){b.disabled=true;b.title='Avversario non salvato con il matchup e non più nel meta: rifallo da «Simulazione».'}
@@ -3022,11 +3284,19 @@ var READY=Promise.all([
       if(simBusy()){say('Aspetta la simulazione in corso');return}
       if(simMine().count<4){say('Servono 4 Pokémon con mosse');return}
       var sv=savedTeam(recs[0].tid);if(!sv||JSON.stringify(sv.sets)!==JSON.stringify(team)){say('Salva prima il team');return}
+      if(recs.some(function(x){return noteLost(x.note)})){say('Ricarica la pagina: manca il piano');return}
+      var list=recs.map(function(rec,k){
+          var row=rowOf(L[k].e.key),P=row&&rowPick(row),mineNow=P&&pickState(P.v)==='full',hisNow=row&&pickState(row.opick)==='full';
+          return {src:rec.src,e:L[k].e,warn:[],fixed:mineNow?P.v.slice():rec.fixed,ofixed:hisNow?row.opick.slice():rec.ofixed,note:P&&noteOn(P.note)?P.note:noteClean(rec.note)}}),
+        miss=list.map(function(it){return {e:it.e,l:noteMissOf(it.e,it.note,!!it.fixed)}}).filter(function(x){return x.l.length}),inf=b.closest('.inf'),box=inf&&inf.parentElement,old=box&&box.querySelector('.nt-ask');
+      if(old)old.remove();
+      if(miss.length&&b._ok!==JSON.stringify(miss)&&box){ /* stesso avviso di «Simula» */
+        var w=el('div','alert nt-ask');w.setAttribute('role','alert');noteWarn(w,miss,recs.length>1,'Annulla',function(ev){ev.preventDefault();ev.stopPropagation();w.remove();b.focus()},function(ev){ev.preventDefault();ev.stopPropagation();w.remove();b._ok=JSON.stringify(miss);b.click()});
+        inf.parentElement.insertBefore(w,box.firstChild);return;
+      }
       b.disabled=true;b.textContent='Risimulo…';
       var find=function(){return document.querySelector('.redo[data-mu="'+key+'"]')};
-      oneRun({redo:key,games:recs[0].games||recs[0].item.n,list:recs.map(function(rec,k){
-          var row=rowOf(L[k].e.key),P=row&&rowPick(row),mineNow=P&&pickState(P.v)==='full',hisNow=row&&pickState(row.opick)==='full';
-          return {src:rec.src,e:L[k].e,warn:[],fixed:mineNow?P.v.slice():rec.fixed,ofixed:hisNow?row.opick.slice():rec.ofixed}}),
+      oneRun({redo:key,games:recs[0].games||recs[0].item.n,list:list,
         onProg:function(d,t){var x=find();if(x){x.disabled=true;x.textContent='Risimulo… '+d+'/'+t}},
         onDone:function(out,msg){
           var err=msg||'';
@@ -3043,7 +3313,7 @@ var READY=Promise.all([
     var rec=recOf(r,old.id,old.g);rec.tid=old.tid;rec.src=old.src;if(old.f)rec.f=old.f;if(old.learn)rec.learn=old.learn;
     return muPut(rec).then(function(){MU.items=MU.items.map(function(x){return x.id===rec.id?rec:x})});
   }
-  function recOf(r,id,g){return JSON.parse(JSON.stringify({id:id,tid:r.tid,at:r.at,sig:r.sig,src:r.src,games:r.games,fixed:r.fixed||null,ofixed:r.ofixed||null,guess:r.guess||[],warn:r.warn||[],oe:r.oe||null,ai:r.ai,os:r.os,item:r.item,g:g||undefined}))}
+  function recOf(r,id,g){return JSON.parse(JSON.stringify({id:id,tid:r.tid,at:r.at,sig:r.sig,src:r.src,games:r.games,fixed:r.fixed||null,ofixed:r.ofixed||null,note:r.note||undefined,guess:r.guess||[],warn:r.warn||[],oe:r.oe||null,ai:r.ai,os:r.os,item:r.item,g:g||undefined}))}
   /* gruppo = matchup simulati e salvati insieme. Nome dagli archetipi (il primo di ogni team; senza, le Mega o i primi due Pokémon) */
   function groupName(L){
     var c={},ks=[];L.forEach(function(r){var e=r.oe,a=e&&e.t.arch&&e.t.arch[0],k=a?archName(a).toLowerCase():coreName(r.item.m);if(!c[k]){c[k]=0;ks.push(k)}c[k]++});
@@ -3053,7 +3323,7 @@ var READY=Promise.all([
   /* riporta matchup salvati tra i «Matchup specifici», con campione, lead e back salvati (prende il posto dell'elenco di adesso) */
   function muOpen(recs){
     var L=recs.map(function(r){var o=muOppOf(r);return o&&{r:r,e:o.e}}).filter(Boolean).slice(0,RMAX),tid=teams[active].id;if(!L.length)return;
-    one.rows=L.map(function(x){var pick={};if(x.r.fixed)pick[tid]={v:x.r.fixed.slice(),tip:null};
+    one.rows=L.map(function(x){var pick={},q=noteClean(x.r.note);if(x.r.fixed||q)pick[tid]={v:x.r.fixed?x.r.fixed.slice():['','','',''],tip:null,note:q?{t:q.t,e:clone(q.e)}:undefined};
       return {uid:newId(),src:x.r.src,e:oeOf(x.e),warn:[],pick:pick,opick:['','','',''],open:false}});
     if(!sim&&!one.run)SM.n.spec=Math.max(SMIN,Math.min(SMAX.spec,recs[0].games||recs[0].item.n));
     pickerOpen(false);simSetMode('spec');$('vt-sim').click();$('t-sim').scrollIntoView({block:'center'});
@@ -3094,7 +3364,7 @@ var READY=Promise.all([
   }
   function muNote(rec,verb){
     var t=rec.item;
-    return (verb||'Salvato')+' il '+fmtWhen(rec.at)+': '+t.n+' partite con '+(t.smart?'Deep-Sim':'Fast-Sim')+'. '+(rec.fixed?'Lead e back scelti da te: '+leadTxt(rec.fixed)+'.':t.rp||t.mu?'Lead e back: '+[t.rp&&'in '+t.rp.g+' partite come nei tuoi replay vinti',t.mu&&'in '+t.mu.g+' partite come nei matchup salvati da cui l’IA impara'].filter(Boolean).join(', ')+', contro un team simile; nelle altre li sceglie l’IA.':'Lead e back scelti dall’IA in ogni partita.')+(rec.ofixed?' L’avversario porta sempre '+leadTxt(rec.ofixed)+'.':'')+
+    return (verb||'Salvato')+' il '+fmtWhen(rec.at)+': '+t.n+' partite con '+(t.smart?'Deep-Sim':'Fast-Sim')+'. '+(rec.fixed?'Lead e back scelti da te: '+leadTxt(rec.fixed)+'.':rec.note&&rec.note.f?'Lead e back dal piano che hai scritto; dove non lo dice li sceglie l’IA.':t.rp||t.mu?'Lead e back: '+[t.rp&&'in '+t.rp.g+' partite come nei tuoi replay vinti',t.mu&&'in '+t.mu.g+' partite come nei matchup salvati da cui l’IA impara'].filter(Boolean).join(', ')+', contro un team simile; nelle altre li sceglie l’IA.':'Lead e back scelti dall’IA in ogni partita.')+(rec.ofixed?' L’avversario porta sempre '+leadTxt(rec.ofixed)+'.':'')+
       (rec.src==='meta'?' Spread dell’avversario: '+spWho(rec.oe)+(rec.guess&&rec.guess.length?', calcolate dalla pagina per '+rec.guess.join(', '):'')+'.':' Avversario da un paste, con le sue spread.')+
       (rec.sig!==JSON.stringify(team)?' Il team è cambiato da allora: il risultato vale per il team di quel giorno.':'');
   }
@@ -3104,7 +3374,7 @@ var READY=Promise.all([
   function muItem(rec,o){
     var t=rec.item,old=o.old||'',d=el('details','mu'+(old?' old':'')),sm=el('summary');
     var mini=el('span','mini');t.m.forEach(function(id){mini.appendChild(sprById(id,nameOf(id)))});
-    var inf=el('span','inf');if(old)inf.appendChild(el('span','old-tag','('+old+')'));if(o.stale)inf.appendChild(el('span','old-tag','('+o.stale+')'));inf.append(el('b','',t.name),el('small','',resTxt(t).replace(' partite',' partite (± '+t.ci+'%)')+(rec.fixed?' · 4 scelti da te':'')+(rec.ofixed?' · suoi 4 fissati':'')+(rec.at?' · '+new Date(rec.at).toLocaleDateString('it-IT'):'')));
+    var inf=el('span','inf');if(old)inf.appendChild(el('span','old-tag','('+old+')'));if(o.stale)inf.appendChild(el('span','old-tag','('+o.stale+')'));inf.append(el('b','',t.name),el('small','',resTxt(t).replace(' partite',' partite (± '+t.ci+'%)')+(rec.fixed?' · 4 scelti da te':'')+(rec.ofixed?' · suoi 4 fissati':'')+(rec.note?' · con il tuo piano':'')+(rec.at?' · '+new Date(rec.at).toLocaleDateString('it-IT'):'')));
     sm.append(mini,inf,rateBox(t.rate,t.wr,o.learn&&[rec]));
     if(o.redo)inf.appendChild(muRedoBtn([rec]));
     sm.setAttribute('aria-label',t.name+': vinci il '+Math.round(t.wr)+'%, '+RL[t.rate].toLowerCase());

@@ -1310,12 +1310,14 @@
   const MEGA_PLAN = new WeakMap(); // side -> Pokemon meant to Mega Evolve, or null for none
   const MEGA_BIAS = 0.03;
   const SHIELD_W = 1; // weight of shieldPreview at team preview (0, 0.5 and 1 play equally well; 1 brings the base form more often)
-  function megaSlot(battle, side, req) {
+  function megaSlot(battle, side, req, ord) {
     let best = -1, bv = 0;
     const plan = MEGA_PLAN.has(side) ? MEGA_PLAN.get(side) : undefined;
     for (let i = 0; i < req.active.length; i++) {
       const p = side.active[i];
       if (!req.active[i] || !req.active[i].canMegaEvo || !alive(p) || req.active[i].commanding) continue;
+      if (ord && ord.mega[i] === 'must') return i;
+      if (ord && ord.mega[i] === 'no') continue;
       let v = megaGain(battle, side, i) + MEGA_BIAS;
       if (plan !== undefined) {
         if (plan === p) v += 0.1;
@@ -1326,6 +1328,207 @@
     }
     return best;
   }
+
+  // ---------- the player's orders (a note written before the simulation, tools/sim/notes.js) ----------
+  // An order binds every decision of the side that has it, and only that side: it is applied to the actions this side may choose, never to
+  // the copies of the battle nor to the table of the other side, which goes on guessing my moves as always. An order that cannot be
+  // followed now (fainted, disabled, target not there) is skipped. The first order of the note wins over the next ones.
+  // order: { t: 'mega'|'attack' (not: true: it does not)|'move'|'avoid'|'focus'|'spare'|'keep'|'in'|'leave'|'stay', who: [ref], foe: [ref], out: [ref], move, cat, how: 'must'|'may'|'never',
+  //   rep (a move played every time, not once), one (a move: the first of who that can), any (focus: these are its targets, in the order the search prefers; otherwise the first of the list), when, until }; ref: [0 my side | 1 the foe's, species]
+  // condition, or a list that must hold together: { k: 'ko'|'turn'|'field'|'seen'|'mega'|'lost'|'fx'|'hp'|'used' (my move, n times)|'safe' (no KO risked)|'or' (list), who: [ref], all, n, from, id, side, end, lt, not }
+  const ORDERS = new WeakMap(); // side -> { list, log: per order the turns it came up in, pp, did, fx }
+  const ORDER_TEMP = 0.03; // how sharply the best of the ordered choices is preferred, in the units of evaluate
+  const ORDER_W = 0.6; // weight in evaluate of who must fall first and of who must be kept
+  function setOrders(side, list) {
+    if (list && list.length) ORDERS.set(side, { list, log: list.map(() => new Set()), pp: {}, did: new Set(), fx: new Set() }); else ORDERS.delete(side);
+  }
+  function ordersLog(side) { const S = ORDERS.get(side); return S ? S.log.map(x => [...x]) : null; }
+  const refMon = (side, r) => (r[0] ? side.foe : side).pokemon.find(p => p.set.species === r[1]);
+  // home: not among the four. A foe is known to be at home only when all four have been seen.
+  function refState(side, r) {
+    const p = refMon(side, r);
+    if (!r[0]) return !p ? 'home' : !alive(p) ? 'ko' : p.isActive ? 'field' : 'bench';
+    if (p && wasSeen(p)) return !alive(p) ? 'ko' : p.isActive ? 'field' : 'bench';
+    return side.foe.pokemon.every(wasSeen) ? 'home' : 'unseen';
+  }
+  function fxOn(battle, side, c) {
+    if (c.id === 'trickroom') return !!battle.field.pseudoWeather.trickroom;
+    if (/terrain$/.test(c.id)) return battle.field.terrain === c.id;
+    if (WEATHERS.includes(c.id)) return battle.field.weather === c.id;
+    const on = s => !!s.sideConditions[c.id];
+    return c.side === 0 ? on(side) : c.side === 1 ? on(side.foe) : on(side) || on(side.foe);
+  }
+  function orderMet(battle, side, S, c) {
+    if (Array.isArray(c)) return c.map(x => orderMet(battle, side, S, x)).every(Boolean); // all of them are read
+    if (c.k === 'or') return c.list.map(x => orderMet(battle, side, S, x)).some(Boolean);
+    const st = (c.who || []).map(r => refState(side, r)), some = f => c.all ? st.every(f) : st.some(f);
+    let v = false;
+    if (c.k === 'ko') { const in4 = st.filter(x => x !== 'home'); v = !in4.length || (c.all ? in4.every(x => x === 'ko') : in4.some(x => x === 'ko')); } // who stayed at home cannot fall
+    else if (c.k === 'turn') v = c.from ? battle.turn >= c.n : battle.turn === c.n;
+    else if (c.k === 'field') v = some(x => x === 'field');
+    else if (c.k === 'seen') v = some(x => x !== 'home' && x !== 'unseen');
+    else if (c.k === 'mega') v = (c.side ? side.foe : side).pokemon.some(p => p.species.isMega && (!c.who || !c.who.length || c.who.some(r => r[1] === p.set.species)));
+    else if (c.k === 'lost') v = (c.side ? side.foe : side).pokemon.filter(p => !alive(p)).length >= c.n;
+    else if (c.k === 'hp') v = c.who.some((r, i) => st[i] === 'ko' || (st[i] === 'field' || st[i] === 'bench') && refMon(side, r).hp * 100 < c.lt * refMon(side, r).maxhp);
+    else if (c.k === 'used') v = c.who.some(r => { const p = refMon(side, r), m = p && p.moveSlots.find(x => x.id === c.move); return !!m && m.maxpp - m.pp >= (c.n || 1); });
+    else if (c.k === 'safe') { // off the field it is neither safe nor at risk
+      if (!st.includes('field')) return false;
+      v = c.who.every((r, i) => st[i] !== 'field' || threatOn(battle, refMon(side, r), side.foe.active).dmg < refMon(side, r).hp);
+    }
+    else if (c.k === 'fx') { const on = fxOn(battle, side, c), key = c.id + c.side; if (on) S.fx.add(key); v = c.end ? !on && S.fx.has(key) : on; }
+    return c.not ? !v : v;
+  }
+  // A move of the note that would do nothing now (immune target, Encore on who has not moved, Trick Room already up: it would end it) is
+  // put off, not wasted.
+  const powderHits = t => !(t.hasType('Grass') || t.hasAbility('overcoat') || t.item === 'safetygoggles');
+  function orderIdle(battle, p, m, t) {
+    if (m.id === 'fakeout' && p.activeMoveActions > 0 || PROTECT.has(m.id) && p.volatiles.stall) return true; // only on the first turn; a second one in a row fails
+    if (t && redirector(battle, p, t, m)) return true; // Lightning Rod, Storm Drain: it would not reach the target
+    if (m.category !== 'Status') return !!t && (estimate(battle, p, t, m.id, false) <= 0 || priorityBlocked(battle, p, t, m));
+    if (t && (statusFails(battle, p, t, m) || statusBlocked(battle, p, t, m) || m.flags.powder && !powderHits(t) || m.id === 'encore' && (!t.lastMove || t.volatiles.encore || t.lastMove.flags.failencore) || t.volatiles[m.id])) return true;
+    if (m.id === 'helpinghand') return !p.side.active.some(q => q !== p && alive(q));
+    return !!(m.sideCondition && p.side.sideConditions[toId(m.sideCondition)] || m.pseudoWeather && battle.field.pseudoWeather[m.pseudoWeather]
+      || m.weather && battle.field.weather === WX_SET_MV[m.id] || m.id === 'auroraveil' && battle.field.weather !== 'snowscape');
+  }
+  // What the orders ask of this decision: per slot the action to play (only), those left out (drop) and the Mega ('must', 'no'); who comes
+  // in; who stays in the back; the weights for evaluate. null: this side has no orders.
+  function ordersNow(battle, side) {
+    const S = ORDERS.get(side);
+    if (!S) return null;
+    const req = side.activeRequest, moves = !!req.active, T = battle.turn;
+    const out = { mega: [null, null], only: [null, null], drop: [[], []], stay: [false, false], focus: [], enter: [], keep: [], w: [] };
+    const live = S.list.map(o => {
+      // both are read, so that an effect is remembered from the turn it starts
+      const a = !o.when || orderMet(battle, side, S, o.when), b = !!o.until && orderMet(battle, side, S, o.until);
+      return a && !b;
+    });
+    const bench = side.pokemon.filter(p => alive(p) && !p.isActive);
+    // enough different replacements for the switches already ordered plus this one (to: who comes in; none: anybody)
+    const room = to => { const l = out.only.filter(Boolean), used = l.map(x => x.to).concat(to).filter(Boolean); return bench.filter(p => !used.includes(p)).length >= l.filter(x => x.leave).length + (to ? 0 : 1); };
+    const at = r => r[0] ? -1 : side.active.findIndex(p => alive(p) && p.set.species === r[1]);
+    // who Mega Evolves: nobody else while the one of the note can still do it
+    if (moves) side.active.forEach((p, i) => {
+      if (!alive(p) || !req.active[i] || !req.active[i].canMegaEvo) return;
+      let own = null, got = false, other = false, no = false;
+      S.list.forEach((o, k) => {
+        if (o.t !== 'mega') return;
+        const me = !(o.who || []).length || o.who.some(r => at(r) === i);
+        if (o.how === 'never') { if (me && live[k]) { no = true; S.log[k].add(T); } return; }
+        if (me) { if (live[k]) { S.log[k].add(T); if (!got) own = o.how; got = true; } else own = own || 'no'; } else if (o.who.some(r => ['field', 'bench'].includes(refState(side, r)))) other = true;
+      });
+      out.mega[i] = no ? 'no' : own || (other ? 'no' : null);
+    });
+    S.list.forEach((o, k) => {
+      if (!live[k] || o.t === 'mega') return;
+      const hit = () => S.log[k].add(T);
+      if (o.t === 'focus') {
+        const left = o.foe.filter(x => ['field', 'bench'].includes(refState(side, x))), here = left.filter(x => refState(side, x) === 'field');
+        (o.any ? left : left.slice(0, 1)).forEach((x, _, l) => out.w.push([refMon(side, x), ORDER_W / l.length]));
+        if (!here.length || !moves) return;
+        // one target (or group) per slot: the order written first
+        const slots = [0, 1].map(i => alive(side.active[i]) && (!(o.who || []).length || o.who.some(x => at(x) === i)) && !out.focus.some(f => f.slots[i]));
+        if (slots.some(Boolean)) { out.focus.push({ ts: (o.any ? here : here.slice(0, 1)).map(x => refMon(side, x)), slots }); hit(); }
+        return;
+      }
+      if (o.t === 'spare') {
+        const r = o.foe.find(x => refState(side, x) === 'field');
+        if (r && moves && side.foe.pokemon.filter(alive).length > 1) { // the last one left is attacked anyway
+           [0, 1].forEach(i => { if (!(o.who || []).length || o.who.some(x => at(x) === i)) out.drop[i].push({ spare: side.foe.active.indexOf(refMon(side, r)), cat: o.cat }); }); hit(); }
+        return;
+      }
+      if (o.t === 'attack') { // no status move but Protect; with not: no attack
+        if (moves) [0, 1].forEach(i => { if (alive(side.active[i]) && !out.only[i] && (!(o.who || []).length || o.who.some(x => at(x) === i))) { out.drop[i].push({ cls: o.not ? 'hit' : 'status' }); hit(); } });
+        return;
+      }
+      for (const r of o.who) {
+        const p = refMon(side, r), i = at(r), st = refState(side, r);
+        if (!p || !alive(p)) continue;
+        if (o.t === 'keep') { out.keep.push(p); out.w.push([p, ORDER_W]); if (st === 'bench') hit(); }
+        else if (o.t === 'stay') { if (moves && i >= 0) { out.drop[i].push({ kind: 'switch' }); out.stay[i] = true; hit(); } }
+        else if (o.t === 'leave') {
+          if (st !== 'field') { if (S.pp['l' + k + r[1]]) S.did.add(k + r[1]); continue; } // it has left: once is enough
+          if (!moves || S.did.has(k + r[1]) || out.only[i] || out.stay[i] || !req.active[i] || req.active[i].trapped || req.active[i].maybeTrapped) continue;
+          if (room(null)) { S.pp['l' + k + r[1]] = 1; out.only[i] = { leave: true }; hit(); }
+        }
+        else if (o.t === 'in') {
+          if (p.isActive) { S.did.add(k + r[1]); continue; }
+          if (S.did.has(k + r[1])) continue;
+          const outs = (o.out || []).map(at).filter(q => q >= 0);
+          if (!moves) { if (outs.every(q => req.forceSwitch[q])) { out.enter.push(p); hit(); } continue; }
+          // without a time and without who leaves, it comes in at the next replacement (a KO, a pivot), it does not spend a turn
+          if ((o.out || []).length ? !outs.length : !o.when) continue;
+          if (out.only.some(x => x && x.to === p) || !room(p)) continue;
+          const free = (outs.length ? outs : [0, 1].filter(q => alive(side.active[q])).sort((x, y) => switchNeed(battle, side, y) - switchNeed(battle, side, x)))
+            .find(q => !out.only[q] && !out.stay[q] && req.active[q] && !req.active[q].trapped && !req.active[q].maybeTrapped);
+          if (free !== undefined) { out.only[free] = { to: p }; hit(); }
+        } else if (moves && i >= 0 && req.active[i] && !req.active[i].commanding) {
+          const list = req.active[i].moves, m = battle.dex.moves.get(o.move), foes = (o.foe || []).filter(x => x[0]);
+          const slot = list.findIndex(x => x.id === m.id && !x.disabled && !(x.pp <= 0));
+          const j = foes.map(x => refState(side, x) === 'field' ? side.foe.active.indexOf(refMon(side, x)) : -1).find(x => x >= 0);
+          if (slot < 0 || foes.length && j === undefined) continue;
+          if (o.t === 'avoid') { out.drop[i].push({ id: m.id, j }); hit(); continue; }
+          if (out.only[i]) continue;
+          if (orderIdle(battle, p, m, j === undefined ? null : side.foe.active[j])) continue;
+          // without a turn, a target to hit or «every turn» it is used once; its PP tell when it has been
+          const ms = p.moveSlots.find(x => x.id === m.id), exact = [].concat(o.when || []).some(c => c.k === 'turn' && !c.from);
+          if (!o.rep && (m.category === 'Status' || !foes.length) && !exact && ms) { const key = k + r[1]; if (S.pp[key] === undefined) S.pp[key] = ms.pp; else if (ms.pp < S.pp[key]) continue; }
+          out.only[i] = { id: m.id, j }; hit(); if (o.one) { out.drop[1 - i].push({ id: m.id, j }); break; } // whoever has it: one of them, not both on the same turn
+        }
+      }
+    });
+    return out;
+  }
+  // The actions of slot i that the orders leave.
+  function ordered(ord, i, acts, battle, side) {
+    const one = ord.only[i], onto = (a, j) => j === undefined || a.loc === null || a.loc === undefined || a.loc === j + 1;
+    if (one) {
+      if (one.leave) {
+        const mate = ord.only[1 - i], foes = side.foe.active.filter(alive), all = side.pokemon.filter(p => alive(p) && !p.isActive && !(mate && mate.to === p)), l = all.filter(p => !ord.keep.includes(p));
+        return (l.length > (mate && mate.leave ? 1 : 0) ? l : all).map(p => ({ slot: i, kind: 'switch', target: p, score: 30 + 40 * matchup(battle, p, foes) }));
+      }
+      if (one.to) return [acts.find(a => a.kind === 'switch' && a.target === one.to) || { slot: i, kind: 'switch', target: one.to, score: 30 }];
+      const l = acts.filter(a => a.kind === 'move' && a.id === one.id && onto(a, one.j));
+      if (l.length) return l;
+    }
+    let l = acts;
+    const cut = f => { const x = l.filter(a => !f(a)); if (x.length) l = x; };
+    for (const d of ord.drop[i]) {
+      if (d.kind) cut(a => a.kind === d.kind || PIVOT.has(a.id)); // who must stay does not leave with Flip Turn either
+      else if (d.cls) cut(a => { const m = a.kind === 'move' && battle.dex.moves.get(a.id); return !!m && (m.category === 'Status' ? d.cls === 'status' && !PROTECT.has(m.id) : d.cls === 'hit'); });
+      else if (d.id) cut(a => a.id === d.id && onto(a, d.j));
+      else cut(a => { const m = a.kind === 'move' && a.loc === d.spare + 1 && battle.dex.moves.get(a.id); return m && m.category !== 'Status' && (!d.cat || m.category === d.cat); });
+    }
+    // who must fall first: the attacks on it are always among those looked at
+    const fc = ord.focus.find(f => f.slots[i]);
+    if (fc) { const on = a => (a.dealt || []).some(x => fc.ts.includes(x.t) && x.d >= FOCUS_MIN * x.t.maxhp); l = l.filter(on).concat(l.filter(a => !on(a))); }
+    if (ord.keep.length && side.pokemon.some(p => alive(p) && !p.isActive && !ord.keep.includes(p))) cut(a => a.kind === 'switch' && ord.keep.includes(a.target));
+    return l;
+  }
+  // Attack this one first: no single-target attack of a Pokemon that can hurt it goes elsewhere, unless the partner is already enough for the KO.
+  const FOCUS_MIN = 0.12; // of its HP: less is not worth calling an attack on it
+  function focusPairs(ord, pairs) {
+    for (const f of ord ? ord.focus : []) {
+      const foes = f.ts[0].side.active, dealt = (x, t) => (x.dealt || []).reduce((n, y) => n + (y.t === t ? y.d : 0), 0);
+      const can = [0, 1].map(i => f.slots[i] && pairs.some(p => f.ts.some(t => dealt(i ? p.b : p.a, t) >= FOCUS_MIN * t.maxhp)));
+      const away = x => x.kind === 'move' && x.loc > 0 && !f.ts.includes(foes[x.loc - 1]) && (x.dealt || []).length > 0, open = x => f.ts.some(t => dealt(x, t) < t.hp);
+      const l = pairs.filter(p => !(can[0] && away(p.a) && open(p.b)) && !(can[1] && away(p.b) && open(p.a)));
+      if (l.length) pairs = l;
+    }
+    return pairs;
+  }
+  // The bench without who is kept for later, when somebody else is there.
+  function benchFor(ord, ctx) {
+    const l = ord && ord.keep.length ? ctx.bench.filter(p => !ord.keep.includes(p)) : [];
+    if (l.length) ctx.bench = l;
+    return ctx;
+  }
+  // The replacements (one list per choice) that the orders leave after a KO.
+  function orderedSwitches(ord, combos) {
+    const n = l => l.filter(p => ord.enter.includes(p)).length, top = Math.max(0, ...combos.map(n)), l = combos.filter(c => n(c) === top);
+    const k = c => c.filter(p => ord.keep.includes(p) && !ord.enter.includes(p)).length, low = Math.min(...l.map(k));
+    return l.filter(c => k(c) === low);
+  }
+  function orderWeights(ord, w) { if (ord) for (const [p, v] of ord.w) w.set(whoKey(p), (w.get(whoKey(p)) || 1) + v); return w; }
 
   function choiceString(a, mega) {
     if (a.kind === 'switch') return 'switch ' + (a.target.position + 1 + 0) + '';
@@ -1362,15 +1565,16 @@
 
   // Scored pairs of actions of the two active Pokemon, best first, each with its choice string.
   // wide: also keep Protect and voluntary switches for every slot (candidates of the search).
-  function scoredPairs(battle, side, wide) {
+  function scoredPairs(battle, side, wide, ord) {
     const req = side.activeRequest;
-    const ctx0 = context(battle, side);
+    const ctx0 = benchFor(ord, context(battle, side));
     const per = [];
     for (let i = 0; i < req.active.length; i++) {
       const me = side.active[i];
       if (!alive(me) || req.active[i].commanding || me.volatiles.commanding) { per.push([{ slot: i, kind: 'pass', score: 0 }]); continue; } // Commander: Showdown skips Tatsugiri inside Dondozo
       const ctx = Object.assign({}, ctx0, { me, ally: side.active[1 - i] });
       let acts = actionsFor(ctx, i, req).sort((a, b) => b.score - a.score);
+      if (ord) acts = ordered(ord, i, acts, battle, side);
       if (wide) {
         const keep = acts.slice(0, 5);
         for (const x of acts) if (TACTICS.has(x.id) && x.score >= 24 && !keep.includes(x)) keep.push(x);
@@ -1387,12 +1591,12 @@
             .sort((a, b) => b.score - a.score);
           if (sw.length) keep.push(sw[0]);
         } else { const s = acts.find(a => a.kind === 'switch'); if (s && !keep.includes(s)) keep.push(s); }
-        acts = keep;
+        acts = ord ? ordered(ord, i, keep, battle, side) : keep;
       } else acts = acts.slice(0, 7);
       per.push(acts);
     }
     const A = per[0], B = per[1] || [{ slot: 1, kind: 'pass', score: 0 }];
-    const megaI = megaSlot(battle, side, req);
+    const megaI = megaSlot(battle, side, req, ord);
     const pairs = [];
     for (const a of A) for (const b of B) {
       if (a.kind === 'switch' && b.kind === 'switch' && a.target === b.target) continue;
@@ -1407,7 +1611,8 @@
       s += helped(side, a, b) + helped(side, b, a) - wasted(battle, a, b) - wasted(battle, b, a);
       pairs.push({ a, b, s, choice: pairChoice(side, req, a, b, megaI), megaI });
     }
-    return pairs.sort((x, y) => y.s - x.s);
+    if (!pairs.length && ord && ord.only.some(Boolean)) return scoredPairs(battle, side, wide, Object.assign({}, ord, { only: [null, null] })); // never no choice at all
+    return focusPairs(ord, pairs).sort((x, y) => y.s - x.s);
   }
   // Choice string of a pair of actions; megaI: the slot that Mega Evolves (-1 none; only if that slot uses a move).
   function pairChoice(side, req, a, b, megaI) {
@@ -1437,14 +1642,14 @@
     const hide = opts && opts.hide !== undefined ? opts.hide : 1;
     if (hide) return withBack(battle, side, scenarios(battle, side, hide)[0].back, () => chooseMoves(battle, side, rnd, Object.assign({}, opts, { hide: 0 })));
     const req = side.activeRequest;
-    const ctx0 = context(battle, side);
+    const ord = ordersNow(battle, side), ctx0 = benchFor(ord, context(battle, side));
     const per = [];
     for (let i = 0; i < req.active.length; i++) {
       const me = side.active[i];
       if (!alive(me) || req.active[i].commanding || me.volatiles.commanding) { per.push([{ slot: i, kind: 'pass', score: 0 }]); continue; } // Commander: Showdown skips Tatsugiri inside Dondozo
       const ctx = Object.assign({}, ctx0, { me, ally: side.active[1 - i] });
-      const acts = actionsFor(ctx, i, req).sort((a, b) => b.score - a.score).slice(0, 7);
-      per.push(acts);
+      const all = actionsFor(ctx, i, req).sort((a, b) => b.score - a.score);
+      per.push((ord ? ordered(ord, i, all, battle, side) : all).slice(0, 7));
     }
     // joint scoring
     const pairs = [];
@@ -1463,9 +1668,9 @@
       s += helped(side, a, b) + helped(side, b, a) - wasted(battle, a, b) - wasted(battle, b, a);
       pairs.push({ a, b, s });
     }
-    const pick = softmaxPick(pairs, p => p.s, (opts && opts.temperature) || 9, rnd);
+    const pick = softmaxPick(focusPairs(ord, pairs), p => p.s, (opts && opts.temperature) || 9, rnd);
     // mega: the slot that gains from it (megaSlot), if that slot uses a move
-    return pairChoice(side, req, pick.a, pick.b, megaSlot(battle, side, req));
+    return pairChoice(side, req, pick.a, pick.b, megaSlot(battle, side, req, ord));
   }
 
   // ---------- search AI (version 2) ----------
@@ -1773,9 +1978,9 @@
     if (!alive(p) || !bench.length || !foes.length) return -9;
     return Math.max(...bench.map(q => matchup(battle, q, foes) + switchInValue(battle, q, foes) / 40)) - matchup(battle, p, foes);
   }
-  function candidatesOf(battle, side, width) {
+  function candidatesOf(battle, side, width, ord) {
     // setups come on top of the other candidates (grow, below), never in their place
-    const all = scoredPairs(battle, side, true), calm = all.filter(p => !(p.a.gain > SETUP.least) && !(p.b.gain > SETUP.least));
+    const all = scoredPairs(battle, side, true, ord), calm = all.filter(p => !(p.a.gain > SETUP.least) && !(p.b.gain > SETUP.least));
     const pairs = calm.length ? calm : all;
     const out = [], seen = new Set();
     const add = p => { if (p && !seen.has(p.choice) && out.length < width) { seen.add(p.choice); out.push(p.choice); } };
@@ -1837,6 +2042,7 @@
         if (!p) continue;
         for (const m of [-1].concat(can)) {
           if (m === p.megaI || extra >= 3) continue;
+          if (ord && (m >= 0 && ord.mega[m] === 'no' || ord.mega.includes('must'))) continue; // the note decides
           const v = pairChoice(side, req, p.a, p.b, m);
           if (!seen.has(v)) { seen.add(v); out.push(v); extra++; }
         }
@@ -1966,11 +2172,15 @@
   }
   // The turn as `side` sees it. The foe's back is guessed (scenarios) and so is what it means to Mega Evolve. The scenarios
   // play differently only where an unseen Pokemon comes in: every other cell is played once and scored in each of them.
-  function hiddenTable(battle, side, sc, rnd, opts) {
+  function hiddenTable(battle, side, sc, rnd, opts, ord) {
     const si = battle.sides.indexOf(side), sign = si ? -1 : 1, foe = side.foe;
-    const w = opts.roles ? Object.assign({}, opts, { views: [planWeightsIn(battle, side, sc)] }) : opts, val = c => { const v = evaluate(c, opts.race, w); return sign * (opts.roles ? v[0] : v); };
-    const ask = s => (s.activeRequest && !s.activeRequest.wait && !s.activeRequest.forceSwitch) ? candidatesOf(battle, s, opts.width) : [null];
-    const mine = withBack(battle, side, sc[0].back, () => ask(side)), secret = MEGA_PLAN.has(foe), plan = MEGA_PLAN.get(foe);
+    const w = opts.roles ? Object.assign({}, opts, { views: [orderWeights(ord, planWeightsIn(battle, side, sc))] }) : opts, val = c => { const v = evaluate(c, opts.race, w); return sign * (opts.roles ? v[0] : v); };
+    const ask = s => (s.activeRequest && !s.activeRequest.wait && !s.activeRequest.forceSwitch) ? candidatesOf(battle, s, opts.width, s === side ? ord : null) : [null];
+    // The foe does not know the note: it prepares for everything I could do, so the table also has the rows without orders and only my
+    // own choice keeps to them. With the ordered rows alone it would play as if it had read them.
+    const kept = withBack(battle, side, sc[0].back, () => ask(side)), free = ord ? withBack(battle, side, sc[0].back, () => candidatesOf(battle, side, opts.width)) : kept;
+    const bound = ord && !(kept.length === free.length && kept.every(c => free.includes(c)));
+    const mine = bound ? free.concat(kept.filter(c => !free.includes(c))) : kept, secret = MEGA_PLAN.has(foe), plan = MEGA_PLAN.get(foe);
     let S;
     MEGA_PLAN.delete(foe);
     try { S = sc.map(x => withBack(battle, side, x.back, () => ({ foe: ask(foe), json: snapshotJSON(battle), now: val(battle) }))); } finally { if (secret) MEGA_PLAN.set(foe, plan); }
@@ -1996,7 +2206,12 @@
       const j = S[0].foe.indexOf(f), a = j >= 0 && (k === 0 || !first[i][j].came) ? first[i][j] : play(k, m, f);
       return a.n ? a.v[k] : s.now; // a cell the engine could not play is worth what the position is worth now
     })));
-    const [mix, foeMix] = solveHidden(Ms, sc.map(x => x.w), opts.iters);
+    let [mix, foeMix] = solveHidden(bound ? Ms.map(M => M.slice(0, free.length)) : Ms, sc.map(x => x.w), opts.iters);
+    if (bound) {
+      const v = mine.map((c, i) => kept.includes(c) ? sc.reduce((t, x, k) => t + x.w * foeMix[k].reduce((u, q, j) => u + q * Ms[k][i][j], 0), 0) : -Infinity), top = Math.max(...v);
+      const e = v.map(x => Math.exp((x - top) / ORDER_TEMP)), sum = e.reduce((t, x) => t + x, 0);
+      mix = e.map(x => x / sum);
+    }
     const cands = si ? [S[0].foe, mine] : [mine, S[0].foe], strat = si ? [foeMix[0], mix] : [mix, foeMix[0]];
     return { cands, strat, sc, Ms };
   }
@@ -2053,9 +2268,10 @@
   function searchMoves(battle, side, rnd, opts) {
     opts = Object.assign({}, SEARCH_DEFAULTS, opts);
     ownCache(battle);
-    const sc = scenarios(battle, side, opts.hide), known = !opts.hide || (!sc[0].back && !side.foe.pokemon.some(p => alive(p) && megaOf(battle, p)));
+    const sc = scenarios(battle, side, opts.hide), ord = ordersNow(battle, side);
+    const known = !ord && (!opts.hide || (!sc[0].back && !side.foe.pokemon.some(p => alive(p) && megaOf(battle, p)))); // the orders are not for the shared table: the foe reads it too
     // the table shared by both sides knows everything: it serves when nothing of the foe is hidden from me, its Mega included
-    const t = known ? turnTable(battle, rnd, opts) : hiddenTable(battle, side, sc, rnd, opts);
+    const t = known ? turnTable(battle, rnd, opts) : hiddenTable(battle, side, sc, rnd, opts, ord);
     const si = battle.sides.indexOf(side);
     const list = t.cands[si];
     if (!list || list[0] === null) return chooseMoves(battle, side, rnd, { mode: 'heuristic', hide: opts.hide });
@@ -2071,13 +2287,15 @@
     const slots = req.forceSwitch.map((m, i) => m ? i : -1).filter(i => i >= 0);
     if (!bench.length || !slots.length) return chooseSwitches(battle, side, rnd, { mode: 'heuristic', hide: opts.hide });
     const sc = scenarios(battle, side, opts.hide);
-    const combos = [];
+    let combos = [];
     if (slots.length === 1 || bench.length === 1) for (const p of bench) combos.push([p]);
     else for (const p of bench) for (const q of bench) if (p !== q) combos.push([p, q]);
+    const ord = ordersNow(battle, side);
+    if (ord) combos = orderedSwitches(ord, combos);
     if (combos.length <= 1) return chooseSwitches(battle, side, rnd, { mode: 'heuristic', hide: opts.hide });
     ownCache(battle);
     const si = battle.sides.indexOf(side), sign = si === 0 ? 1 : -1;
-    const w = opts.roles ? Object.assign({}, opts, { views: [planWeightsIn(battle, side, sc)] }) : opts;
+    const w = opts.roles ? Object.assign({}, opts, { views: [orderWeights(ord, planWeightsIn(battle, side, sc))] }) : opts;
     const seed = seedFrom(rnd), jsons = sc.map(x => withBack(battle, side, x.back, () => snapshotJSON(battle)));
     const strings = combos.map(cb => { let k = 0; return req.forceSwitch.map(m => m && cb[k] ? 'switch ' + switchIndex(side, cb[k++]) : 'pass').join(', '); });
     const one = (ch, json) => {
@@ -2105,11 +2323,12 @@
     if (hide) return withBack(battle, side, scenarios(battle, side, hide)[0].back, () => chooseSwitches(battle, side, rnd, Object.assign({}, opts, { hide: 0 })));
     const req = side.activeRequest;
     const foes = side.foe.active.filter(alive);
-    const used = new Set();
+    const used = new Set(), ord = ordersNow(battle, side);
     const parts = req.forceSwitch.map((must, i) => {
       if (!must) return 'pass';
-      const cands = side.pokemon.filter((p, idx) => alive(p) && !p.isActive && idx >= req.active ? true : alive(p) && !p.isActive)
+      let cands = side.pokemon.filter((p, idx) => alive(p) && !p.isActive && idx >= req.active ? true : alive(p) && !p.isActive)
         .filter(p => !used.has(p));
+      if (ord && cands.length) cands = orderedSwitches(ord, cands.map(p => [p])).map(c => c[0]);
       if (!cands.length) return 'pass';
       const pick = softmaxPick(cands, p => matchup(battle, p, foes) * 50 + switchInValue(battle, p, foes), 6, rnd);
       used.add(pick);
@@ -2593,9 +2812,13 @@
     LEADS.set(key, T);
     return T;
   }
-  function trialLead(battle, side, rnd) {
+  // want (optional): only the leads that keep to it (a note that says part of the four); null when none does.
+  function trialLead(battle, side, rnd, want) {
     const T = leadTable(battle), si = battle.sides.indexOf(side), v = T.v[si];
-    const k = softmaxPick(v.map((x, i) => i), i => v[i], LEAD.temp, rnd);
+    const fits = i => { const c = T.cand[si][i], m = want.mega; return (want.lead || []).every(x => c.lead.includes(x)) && (want.must || []).every(x => c.sub.includes(x)) && !(want.out || []).some(x => c.sub.includes(x)) && !(want.late || []).some(x => c.lead.includes(x)) && (m === undefined || m === null || !c.plan || c.plan.mega === m); };
+    const ks = v.map((x, i) => i).filter(i => !want || fits(i));
+    if (!ks.length) return null;
+    const k = softmaxPick(ks, i => v[i], LEAD.temp, rnd);
     const g = T.cand[si][k].plan;
     if (g) GAME_PLAN.set(side, Object.assign({}, g, { pKey: whoKey(side.pokemon[g.p]) })); // the order of the team changes after the preview
     // the plan also says who Mega Evolves: the match-ups alone sometimes left the only stone of the four unused (Delphox)
@@ -2624,8 +2847,9 @@
   // indexes of my team. The 4 must hold lead and must (the AI fills the free places), the lead pair is lead, the Mega is
   // mega when it holds a Mega Stone. A want that no choice of 4 can meet is ignored. want.plan (optional, from a saved match-up
   // marked by the player): the game plan to play with those 4, { p, speed, setter, grow, weather, wxSetter, veil } as in gamePlans.
+  // From a note of the player: lead may hold one Pokemon only, or be missing; out: who stays at home; late: who does not lead.
   function chooseTeam(battle, side, rnd, want) {
-    if (!want && LEAD.per && battle.sides.every(s => s.pokemon.length >= 4)) want = trialLead(battle, side, rnd);
+    if (LEAD.per && (!want || !want.lead || want.lead.length < 2) && battle.sides.every(s => s.pokemon.length >= 4)) want = trialLead(battle, side, rnd, want) || want;
     const mine = side.pokemon, foes = side.foe.pokemon;
     const size = Math.min(mine.length, side.activeRequest && side.activeRequest.maxChosenTeamSize || 4);
     const rate = () => ({
@@ -2668,6 +2892,7 @@
     const need = want ? [...new Set((want.lead || []).concat(want.must || []))].filter(i => i >= 0 && i < mine.length) : [];
     let subs = combos(mine.length, size);
     if (need.length && need.length <= size) subs = subs.filter(sub => need.every(i => sub.includes(i)));
+    if (want && want.out) { const l = subs.filter(sub => !sub.some(i => want.out.includes(i))); if (l.length) subs = l; }
     const wantMega = want && holders.includes(want.mega) ? want.mega : -2;
     const must = holders.filter(i => mustMega(battle, mine[i]));
     if (wantMega >= 0) { // the free places are not for a Pokemon that must Mega Evolve when another one does
@@ -2706,7 +2931,8 @@
       pairs.push({ lead: [ia, ib], s });
     }
     const wl = want && want.lead && want.lead.length === 2 && want.lead[0] !== want.lead[1] && want.lead.every(i => sub.includes(i)) ? want.lead : null;
-    const lead = wl ? wl.slice() : softmaxPick(pairs, o => o.s, 0.15, rnd).lead;
+    const first = want && want.lead && want.lead.length === 1 ? pairs.filter(o => o.lead.includes(want.lead[0])) : want && want.late ? pairs.filter(o => !want.late.some(i => o.lead.includes(i))) : [];
+    const lead = wl ? wl.slice() : softmaxPick(first.length ? first : pairs, o => o.s, 0.15, rnd).lead;
     LEAD_PLAN.set(side, planBonus(info, sub, lead) - pick.plan);
     if (want && want.plan) takePlan(battle, side, sub, pick.m, want.plan);
     return 'team ' + lead.concat(sub.filter(i => !lead.includes(i))).map(i => i + 1).join(', ');
@@ -2777,5 +3003,5 @@
   }
   if (g.PS && g.PS.Battle && !g.PS.Battle.prototype.__vgcFast) { g.PS.Battle.prototype.__vgcFast = true; fasterEvents(g.PS.Battle.prototype); }
 
-  g.VGCAI = { rngFrom, gameSeed, estimate, chooseTeam, chooseMoves, chooseSwitches, matchup, evaluate, solve, planTerm, SEARCH_DEFAULTS, LEAD, leadTable, PLAN, gamePlans, planLeads, matchPlan, GAME_PLAN, HIDE, foeBacks };
+  g.VGCAI = { rngFrom, gameSeed, estimate, chooseTeam, chooseMoves, chooseSwitches, matchup, evaluate, solve, planTerm, SEARCH_DEFAULTS, LEAD, leadTable, PLAN, gamePlans, planLeads, matchPlan, GAME_PLAN, HIDE, foeBacks, setOrders, ordersLog };
 })(typeof window !== 'undefined' ? window : globalThis);

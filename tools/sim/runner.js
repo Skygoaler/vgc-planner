@@ -5,10 +5,12 @@
  * teamA / teamB: Showdown export text (EVs = SP) or an array of sets.
  * Returns { n, wins: [a, b], ties, winRate, avgTurns, picks, leads, samples: [{ winner, turns, lines }] }.
  *
- * playOne(setsA, setsB, seed, names, wantLog, ai, fixed): wantLog false = nothing more, 'flow' = only the turn-by-turn
+ * playOne(setsA, setsB, seed, names, wantLog, ai, fixed, orders): wantLog false = nothing more, 'flow' = only the turn-by-turn
  * summary (VGCSim.flow), true = readable lines and the summary. fixed: optional [choiceA, choiceB], a team preview
  * choice ("team 3, 1, 5, 2": the first two lead) that replaces the AI's for that side; null = the AI chooses; an object
  * { lead, must, mega } = the AI chooses within that plan (VGCAI.chooseTeam's want, e.g. from the player's won replays).
+ * orders: optional [ordersA, ordersB], what a note of the player asks of that side in every turn (VGCAI.setOrders); the other side does not
+ * know them. The result then has orders: [turns in which each order came up] per side.
  * The four of a side, fixed or not, stay hidden from the other one until they are seen (user's decision, 27/12/2026).
  */
 (function (g) {
@@ -25,13 +27,14 @@
 
   // ai: options of VGCAI for both sides, or [optsA, optsB]; default the search AI (VGCAI.SEARCH_DEFAULTS).
   // { mode: 'heuristic' } is the quick AI of version 1.
-  function playOne(setsA, setsB, seed, names, wantLog, ai, fixed) {
+  function playOne(setsA, setsB, seed, names, wantLog, ai, fixed, orders) {
     const opt = Array.isArray(ai) ? ai : [ai, ai];
     const ais = opt.map(o => Object.assign({}, VGCAI.SEARCH_DEFAULTS, o || {}));
     const rnd = VGCAI.rngFrom(seed * 7919 + 17);
     const battle = new PS.Battle({ formatid: FORMAT, seed: VGCAI.gameSeed(seed) });
     battle.setPlayer('p1', { name: names[0], team: setsA });
     battle.setPlayer('p2', { name: names[1], team: setsB });
+    if (orders) battle.sides.forEach((s, i) => VGCAI.setOrders(s, orders[i]));
     const picks = []; const errors = [];
     let guard = 0;
     while (!battle.ended && guard++ < 400) {
@@ -66,7 +69,7 @@
     // the Pokemon each side was playing for (null when its four were fixed)
     const finisher = battle.sides.map(s => { const p = VGCAI.GAME_PLAN && VGCAI.GAME_PLAN.get(s); return p ? p.pKey.slice(1) : null; });
     return { winner, turns: battle.turn, picks, errors, finisher, lines: wantLog === true ? readable(battle.log, names) : null,
-      flow: wantLog ? flow(battle.log) : null, brought: sideTeams };
+      flow: wantLog ? flow(battle.log) : null, brought: sideTeams, orders: orders ? battle.sides.map(s => VGCAI.ordersLog(s)) : null };
   }
 
   // Showdown protocol -> short Italian lines (public view, names in English).

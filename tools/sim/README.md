@@ -11,6 +11,7 @@ congelamento massimo 3 turni, mosse ribilanciate, una Mega per partita).
 | `ai.js` | IA delle scelte (`window.VGCAI`): team preview, mosse e bersagli, cambi forzati. Due modi: **ricerca** (predefinito, «IA che prevede», versione 2) ed **euristico** (`{mode:'heuristic'}`, «IA veloce», versione 1) |
 | `runner.js` | `window.VGCSim.run(...)`: gioca N partite (opzione `ai`: un oggetto per entrambi i lati o `[latoA, latoB]`, unito a `VGCAI.SEARCH_DEFAULTS`) e riassume vittorie, lead, Pokémon portati, partite tipo con log in italiano |
 | `worker.js` | Web Worker della pagina (sezione «Matchup sfavorevoli»): importa i tre file sopra, gioca le partite che la pagina gli manda (`job.ai`: 'smart' = ricerca, altrimenti euristica; anche le partite rigiocate per log e flowchart usano la stessa IA) e riassume vittorie, lead, Pokémon portati e due partite col log, una vinta e una persa (`pickLoss`). Le partite che il motore non finisce sono scartate e contate |
+| `notes.js` | `window.VGCNotes`: traduce in ordini per l'IA la nota scritta dal giocatore («Il tuo piano»). Lo carica la pagina, non il worker |
 | `teams/` | team di esempio in formato Showdown (EVs = SP) |
 | `bench/` | **Node, solo sviluppo**: `ab.cjs` misura una nuova `ai.js` contro una copia precedente (coppie di top team a lati invertiti, `--check` per lo stato prima e dopo ogni scelta), `metrics.cjs` le metriche di comportamento. Non si pubblica |
 | `package.json` | dipendenze di build (esbuild, ts-chacha20): `node_modules/` non va pubblicato |
@@ -337,6 +338,54 @@ alla versione prima (stesso hash dell'intero risultato in 7 casi: Fast-Sim e Dee
 Misura (Deep-Sim, 40 coppie di top team, 560 partite con gli stessi seed): con i 4 del piano migliore 260 vittorie, con gli stessi 4 e il
 piano richiesto 258 (15 partite meglio, 17 peggio: -0,4 punti, margine +-2), piano preso 560 volte su 560, 0 scelte rifiutate. Il piano
 richiesto era quello migliore secondo l'IA: un piano salvato peggiore può costare vittorie, e lo dice la riga nei «Dettagli».
+
+### Le note del giocatore: «Il tuo piano» (dal 27/12/2026)
+In «Matchup specifici» il giocatore scrive a parole come vuole giocare contro un avversario. Tre passi separati:
+1. **`notes.js`** (nella pagina) legge il testo italiano e ne ricava ordini. È a regole, senza rete e senza modelli: nomi e soprannomi dei
+   Pokémon dei due team, mosse (anche in gergo: tw, tr), errori di battitura, turni, negazioni. **Regola: meglio «non l'ho capito» che capire
+   male.** Pokémon, mosse e numeri devono finire tutti nell'ordine. Una parola non letta che può cambiare il senso (`GRAVE`: «tranne», «forse»,
+   «entro», verbi, negazioni, elementi di un elenco) fa cadere la frase, con il motivo in giallo; le altre si ignorano e la pagina le scrive sotto
+   l'ordine («Parola ignorata», campo `skip`). Nelle condizioni si ignorano solo quelle di `EASY`. Lo stesso per una
+   condizione non letta e per un pezzo che correggeva quello prima («attacca X, non Y»). In un mirror, se non è chiaro di chi si parla, la pagina
+   chiede «il tuo o il suo?».
+   **Modi di dire** (`retell`, `RULES`): prima della grammatica ogni frase diventa una riga di segni (`@a3` mio, `@b3` suo, `@c3` in entrambi i team, `@v3` mossa,
+   `@o3` altro) e le regole la riscrivono nella forma che la grammatica conosce («Archaludon lo deve buttare giù Staraptor con Close Combat» → «Staraptor usa
+   Close Combat su Archaludon»). Un modo di dire nuovo è una riga lì, con la frase aggiunta ai casi di prova. Un commento senza Pokémon, mosse né verbi di gioco
+   («serve a poco») va in grigio. Se la nota non dice chi usa una mossa: «non usare M» vale per tutti quelli che ce l'hanno, «M su X» per il primo in campo che può
+   (`one`: uno solo, mai due nello stesso turno), una mossa di stato chiede «Chi usa M?».
+   `parse(testo, ctx)` → ordini e pezzi non letti; `say` → la frase a schermo; `fields`/`set` → i menu di correzione; `job` → ciò che va al worker.
+   In `index.html`: `noteBox` (casella e correzioni), `noteAuto` (suggerimenti: i Pokémon dei due team e le loro mosse), `noteAsk` (avviso prima di
+   «Simula» sui pezzi non letti). Solo in «Matchup specifici».
+2. **`worker.js`** (`job.orders = {list, want}`): `want` sono i 4 (lead, back, chi resta a casa, chi megaevolve) e passa per `chooseTeam`;
+   con `want` non si usano né replay vinti né matchup «Impara»; un `pick` pieno («Scelta lead») vince su `want`. Vale in **tutte** le partite.
+3. **`ai.js`** (`setOrders`, `ordersNow`): a ogni turno gli ordini in vigore restringono i candidati (`ordered`, `focusPairs`, `orderedSwitches`) o
+   pesano (`orderWeights`). La ricerca sceglie il meglio **tra le mosse che li rispettano**; se nessuna li rispetta l'ordine si ignora per quel turno.
+
+Ordini: `mega` (must / may / never), `attack` (niente mosse di stato tranne Protect; con `not` niente attacchi), `move`, `avoid`, `focus`, `spare`, `keep`, `in`, `leave`, `stay`. Condizioni (`when`, `until`): KO, turno, in campo,
+visto, Mega fatta, Pokémon persi, meteo / Tailwind / Trick Room (anche «quando finisce»), PS sotto una soglia, `used` (una mossa già usata, mia o sua, `n` volte: «coil, poi hypnosis», «dopo due Calm Mind»), `ko` con `left` («quando restano solo X e Y»),
+`safe` (chi è in campo non rischia il KO: danno stimato dei due avversari sotto i suoi PS, `threatOn`), `or` (ne basta una; un elenco `[...]` = servono tutte).
+- Una mossa ordinata si usa una volta, salvo «sempre»; se quel turno sarebbe sprecata (bersaglio immune, Encore senza una mossa prima, Trick Room
+  già attiva) si rimanda. `focus` lascia libero l'altro slot se il compagno basta per il KO. «Fai entrare X» senza un quando: al primo cambio utile.
+- `focus` con `any`: un gruppo di bersagli **senza classifica** («X per eliminare A, B e C», «attacca A e B»): X attacca uno di quelli in campo, quale lo sceglie
+  la ricerca. La classifica vale solo con «prima», «poi», «priorità», «ordine». Due `focus` di Pokémon diversi valgono insieme.
+- Una condizione su un Pokémon avversario non portato decade quando i suoi 4 si sono visti tutti.
+- L'altra IA **non conosce** gli ordini: nella ricerca risponde alle mie mosse libere, non a quelle ordinate.
+- Una mossa si rimanda anche se il parafulmine avversario (Lightning Rod, Storm Drain) la attirerebbe o se lo stato non può attecchire. «Protect al turno N»
+  si salta se l'IA si è già protetta al turno N-1 (due di fila falliscono): vietarglielo la faceva cadere al turno 1 in 38 partite su 40 invece di 15,
+  provato e scartato. `spare` cade quando resta un solo avversario vivo.
+- Due ordini che vogliono lo stesso sostituto: vale quello scritto prima. Tra due ordini di Mega attivi vale il primo; `never` vince sempre.
+- `r.orders` = per ogni ordine `{g, w}`, partite in cui è capitato e vinte; per una Mega `g` = partite in cui era possibile con lui in campo, `e` = fatta in un turno
+  in cui valeva quell'ordine.
+- Con gli ordini una partita costa circa 1,3 volte tanto (non si usa la tabella condivisa della ricerca). Non valgono in «Ottimizzazione».
+
+**Misure** (Deep-Sim, mirror di pioggia, la nota d'esempio dell'utente, 60 partite per parte): senza nota Raichu megaevolve prima del KO in 55
+partite su 60, con la nota in **0 su 60**; vittorie 24 e 23, nessuna scelta rifiutata. Su 108 partite controllate a parte, dopo la condizione la
+Mega era possibile solo in circa 1 su 20: spesso Raichu cade prima. È l'effetto del piano, non un difetto, e la scheda lo mostra.
+**Senza nota i risultati sono identici** a prima (5 confronti su 5, Fast e Deep): per questo `AI_V` non cambia.
+**Quanto capisce** (27/12/2026): frasi scritte da chi non aveva visto il codice, lette **per intero** al primo tentativo, prima e dopo: terzo gruppo 15 → 17 su 60 (solo
+regole sui modi di dire), quarto gruppo 18 → 24 su 60 (dopo le correzioni generali). Corrette le regole su quelle stesse frasi si arriva a 83/120, 66/100, 34/60 e 40/60: numeri
+che non valgono per frasi nuove. Aggiungere regole frase per frase rende poco; rende di più trattare bene i commenti e «chi usa la mossa».
+Prove: `node --test tools/sim/bench/notes.test.cjs` (frasi e letture attese, più quelle di `notes-cases.json`) e `orders.test.cjs` (gli ordini in partita; `PART=1/5` ne fa una parte).
 
 ### Effetti secondari casuali e seed delle partite (dal 22/12/2026)
 **Motore**: applica gli effetti secondari con la probabilità giusta. Prova: 51 mosse dei top team con effetto secondario,
