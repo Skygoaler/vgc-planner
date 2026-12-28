@@ -12,6 +12,9 @@ Si può solo leggere come riferimento per capire le meccaniche.
 | `ncp/*.js` | motore NCP: formule (`damage_MASTER.js`, `damage_SV.js`), probabilità di KO (`ko_chance.js`), dati |
 | `shim.js` | sostituisce jQuery e le variabili globali della pagina NCP; risponde agli interruttori di campo (Ruin, aure) |
 | `adapter.js` | `window.vgcDamage`: richiesta JSON → Pokémon e campo per NCP → risultati |
+| `spread.js` | «Ottimizza spread»: il minor numero di SP che soddisfa le richieste (schema in testa al file), poi i ritocchi: statistiche pari per il +1 e HP al valore giusto (`rules`), speed tier del meta (`tiers`) |
+| `spread-worker.js` | Web Worker della pagina: carica motore, adattatore e `spread.js` |
+| `test-spread.cjs` | prove di `spread.js`: `node tools/damage/test-spread.cjs` |
 | `../damage-calc.ps1` | esegue tutto in Edge headless (non servono Node né Python) e stampa il JSON |
 
 Gira anche in una pagina web: basta caricare gli script nell'ordine di `damage-calc.ps1`
@@ -68,6 +71,8 @@ Gira anche in una pagina web: basta caricare gli script nell'ordine di `damage-c
 - `singleTarget: true` nel lato del bersaglio: una mossa spread colpisce un solo Pokémon (niente ×0.75).
 - Se `weather` / `terrain` mancano, si applicano da soli in base alle abilità (Drought, Grassy Surge...).
   Anche Ruin e aure delle due specie si applicano da sole. Gli automatismi compaiono in `warnings`.
+- `noKo: true` salta il testo sulla probabilità di KO: serve a `spread.js`, che fa migliaia di calcoli.
+- Il motore applica da solo il +1 di un Seed col suo campo e di Download. «Ottimizza spread» li toglie: lì ogni boost lo scrive il giocatore.
 - Intimidate **non** si applica da solo: indica `boosts: {"atk": -1}` sul Pokémon colpito.
 
 ## Risposta

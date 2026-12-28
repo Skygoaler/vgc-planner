@@ -88,6 +88,10 @@ jobs:
           # simulatore dei matchup (Web Worker): solo i file che la pagina carica
           New-Item -ItemType Directory -Force _site\tools\sim | Out-Null
           Copy-Item tools\sim\worker.js, tools\sim\showdown-sim.js, tools\sim\ai.js, tools\sim\runner.js, tools\sim\advisor.js, tools\sim\notes.js, tools\sim\LICENSE-showdown.txt _site\tools\sim\
+          # motore dei danni e ricerca di «Ottimizza spread» (Web Worker)
+          New-Item -ItemType Directory -Force _site\tools\damage | Out-Null
+          Copy-Item tools\damage\spread.js, tools\damage\spread-worker.js, tools\damage\shim.js, tools\damage\adapter.js _site\tools\damage\
+          Copy-Item tools\damage\ncp _site\tools\damage\ -Recurse
           New-Item -ItemType File _site\.nojekyll | Out-Null
           "Sito: $((Get-ChildItem _site -Recurse -File).Count) file"
 

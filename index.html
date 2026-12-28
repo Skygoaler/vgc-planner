@@ -15,10 +15,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,600;1,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 /* stile «Arena»: grafica da torneo trasmesso, fascia azzurra piena in alto, titoli in corsivo sportivo, tagli diagonali */
-:root{--bg:#f2f5f9;--surface:#fff;--ink:#0f1722;--ink2:#526073;--line:#dce3ec;--accent:#0b84dc;--accent-soft:#e2f1fc;--bar:#0b84dc;--track:#e8eef5;--slot:#eaf0f6;--warn:#9a5b00;--warn-bg:#fdf0d9;--band:#1a8fe6;--band-ink:#fff;--card:#111a26;--stripe:#1a2635;
+:root{--bg:#f2f5f9;--surface:#fff;--ink:#0f1722;--ink2:#526073;--line:#dce3ec;--accent:#0b84dc;--accent-soft:#e2f1fc;--bar:#0b84dc;--track:#e8eef5;--slot:#eaf0f6;--warn:#9a5b00;--warn-bg:#fdf0d9;--ok:#17693a;--ok-bg:#e0f4e7;--band:#1a8fe6;--band-ink:#fff;--card:#111a26;--stripe:#1a2635;
 --f-display:"Chakra Petch","Arial Narrow",sans-serif;--f-body:"Inter",system-ui,sans-serif;color-scheme:light}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a0f16;--surface:#131b26;--ink:#ecf2f8;--ink2:#97a6b8;--line:#243142;--accent:#38a8ff;--accent-soft:#10273d;--bar:#38a8ff;--track:#1e2939;--slot:#1b2534;--warn:#f0b05a;--warn-bg:#33270f;--band:#0f6fc2;--card:#0f1721;--stripe:#172231;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#0a0f16;--surface:#131b26;--ink:#ecf2f8;--ink2:#97a6b8;--line:#243142;--accent:#38a8ff;--accent-soft:#10273d;--bar:#38a8ff;--track:#1e2939;--slot:#1b2534;--warn:#f0b05a;--warn-bg:#33270f;--band:#0f6fc2;--card:#0f1721;--stripe:#172231;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0a0f16;--surface:#131b26;--ink:#ecf2f8;--ink2:#97a6b8;--line:#243142;--accent:#38a8ff;--accent-soft:#10273d;--bar:#38a8ff;--track:#1e2939;--slot:#1b2534;--warn:#f0b05a;--warn-bg:#33270f;--ok:#5fd08a;--ok-bg:#10301e;--band:#0f6fc2;--card:#0f1721;--stripe:#172231;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0a0f16;--surface:#131b26;--ink:#ecf2f8;--ink2:#97a6b8;--line:#243142;--accent:#38a8ff;--accent-soft:#10273d;--bar:#38a8ff;--track:#1e2939;--slot:#1b2534;--warn:#f0b05a;--warn-bg:#33270f;--ok:#5fd08a;--ok-bg:#10301e;--band:#0f6fc2;--card:#0f1721;--stripe:#172231;color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.5 var(--f-body);font-variant-numeric:tabular-nums;overflow-x:clip}
@@ -665,6 +665,24 @@ header.mt-head p{margin-inline:auto}
 .flow>.info{margin:0;max-width:none}
 .fkeys{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:14px}.fkeys li{display:flex;align-items:center;gap:8px}.fkeys .sp{width:32px;height:32px;flex:none}
 /* punti statistica: cursore 0-32 per statistica; la riga si colora con il bonus (+) o il malus (−) della natura */
+.spo-who{display:flex;flex-wrap:wrap;gap:8px}.spo-who button{width:56px;height:56px;padding:2px;border:1px solid var(--line);border-radius:10px;background:var(--slot);cursor:pointer}.spo-who button:hover,.spo-who button[aria-pressed="true"]{border-color:var(--accent)}.spo-who button[aria-pressed="true"]{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}.spo-who button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.spo-who .sp{width:100%;height:100%}
+#spo-body{display:flex;flex-direction:column;gap:16px}#spo-body:empty{display:none}
+.spo-top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;justify-content:space-between}.spo-top .fld{flex:0 1 240px}.spo-me b{display:block;font-size:17px}.spo-me small,.spo-gh small,.spo-rh small{color:var(--ink2);font-size:13px}
+.spo-g{display:flex;flex-direction:column;gap:8px}.spo-gh{display:flex;align-items:center;justify-content:space-between;gap:12px}.spo-gh h3,.spo-rh h3{margin:0;font:600 18px/1.2 var(--f-display)}.spo-g .mu-list:empty{display:none}.spo-g .sq-add{min-height:48px}.spo-g .sq-add .plus{font-size:26px}
+.spo-sp{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start}.spo-sp legend{padding:0;margin-bottom:4px;font-size:13px;font-weight:600;color:var(--ink2)}.spo-sp .calc-note{margin:0}.spo-six{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;width:100%}
+.spo-ck{display:flex;flex-wrap:wrap;gap:8px}.spo-ck .btn{min-height:40px;font-size:13px;font-weight:500}.spo-ck .btn[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}
+.spo-out{display:flex;flex-direction:column;gap:12px}.spo-out:empty{display:none}.spo-out p{margin:0}.spo-rh{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;justify-content:space-between}.spo-rh h3{font-size:22px}
+.spo-res{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.spo-res>div{padding:8px 4px;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--bg)}.spo-res .on{border-color:var(--accent);background:var(--accent-soft)}.spo-res small{display:block;color:var(--ink2);font-size:12.5px}.spo-res b{font-size:20px;font-variant-numeric:tabular-nums}
+.spo-l{list-style:none;margin:0;padding:0}.spo-l li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.spo-l span{grid-column:1;color:var(--ink2);font-size:13px;font-variant-numeric:tabular-nums}.spo-l i{grid-column:2;grid-row:1/span 2;align-self:center;font-style:normal;font-weight:600;color:var(--accent)}.spo-l .risk{color:var(--ink)}
+.spo-w{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:13.5px;color:var(--ink2);padding:4px 0}.spo-w span{flex:1 1 200px}.spo-w .btn{min-height:40px}.spo-w.hi{color:var(--ink);padding:10px 14px;border:1px solid var(--warn);border-radius:10px;background:var(--warn-bg)}.spo-w.hi b{color:var(--warn);font-size:16px}
+.spo-w.yes{border-color:var(--ok);background:var(--ok-bg)}.spo-w.yes b{color:var(--ok)}
+.spo-tw h4{margin:0 0 6px;font:600 15px/1.2 var(--f-display)}
+/* titoli evidenziati, pastello con testo scuro in tutti e due i temi */
+.spo-tw h4.tw,.spo-tw h4.tr{width:fit-content;padding:5px 10px;border-radius:7px;background:#cbe7fb;color:#0f3550}.spo-tw h4.tr{background:#efd0f3;color:#4a1d52}
+.spo-tw small{font-weight:500;color:var(--accent);font-size:12.5px}.spo-tw li{align-items:center}.spo-tw .btn{grid-column:2;grid-row:1/3;min-height:40px;font-size:13px}.spo-tw .dim b{color:var(--ink2)}
+.spo-tw .tier .btn{grid-row:1/3}.spo-tw .spo-leg{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:var(--ink2)}.spo-leg b{color:var(--ink);font-size:12.5px}.spo-ov{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}.spo-ov>div[hidden]{display:none}.spo-more{grid-column:1/-1;justify-self:start;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:none;color:var(--accent);font:600 13px/1 var(--f-body,inherit);cursor:pointer}.spo-more:hover{background:var(--accent-soft)}.spo-ov>div{min-width:0;display:flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;border:1px solid var(--line);border-radius:10px;background:var(--slot)}.spo-l .spo-pk{position:relative;flex:none;width:52px;height:52px}.spo-pk .sp,.spo-pk img{width:100%;height:100%;object-fit:contain}.spo-l .spo-it{display:flex;align-items:center;gap:2px}.spo-it .isp{flex:none;width:28px;height:28px;margin:-4px 0;background:url(items.png) no-repeat;background-size:448px auto}.spo-it span:last-child{margin-left:4px;font-size:12.5px}.spo-l .spo-pt{display:flex;flex-direction:column;line-height:1.25}.spo-l .spo-pt b{color:var(--ink);font-size:13.5px}.spo-l .spo-pt small{color:var(--ink2);font-size:12.5px}
+.spo-alt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13.5px;color:var(--ink2)}.spo-alt .btn{min-height:40px}
+@media (max-width:560px){.spo-ov{gap:6px}.spo-ov>div{flex-direction:column;gap:2px;padding:6px 4px;text-align:center}.spo-l .spo-pt{align-items:center;min-width:0;max-width:100%}.spo-l .spo-pt b,.spo-l .spo-pt small{font-size:12px;overflow-wrap:anywhere}.spo-l .spo-it{flex-wrap:wrap;justify-content:center}.spo-six{grid-template-columns:repeat(3,minmax(0,1fr))}.spo-res{gap:4px}}
 .spts-ed{display:flex;flex-direction:column;gap:4px}
 .sprow{--fill:var(--bar);display:grid;grid-template-columns:64px 1fr 28px 56px;gap:12px;align-items:center;font-size:14px;min-height:36px}
 .sprow.up{--fill:#e0563a}.sprow.dn{--fill:#4f84d6}
@@ -682,6 +700,7 @@ header.mt-head p{margin-inline:auto}
 .sprow.up b,.sprow.up .lab{color:#e0563a}.sprow.dn b,.sprow.dn .lab{color:#4f84d6}
 .sp-tot{font-size:14px;font-weight:600}
 .sp-tot.err{color:#c62828}
+.sp-tot.left{align-self:flex-start;color:var(--warn);padding:8px 12px;border:1px solid var(--warn);border-radius:10px;background:var(--warn-bg)}
 .io textarea{width:100%;min-height:200px;font:13px/1.45 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);padding:10px}
 /* import/export: chiuso è un controllo secondario nella barra del team; aperto occupa tutta la riga */
 .io{margin-left:auto;display:flex;flex-direction:column;gap:8px}
@@ -798,7 +817,7 @@ h1,h2,h3{font-style:italic}
 </div>
 <div class="vpane" id="vp-team" role="tabpanel" aria-labelledby="vt-team">
 <section class="card" aria-label="Schede del team">
-  <p class="mt-tip">Tocca un Pokémon per modificarlo, <b>+</b> per aggiungerne uno. SP: 66 in totale, massimo 32 per statistica.</p>
+  <p class="mt-tip">Tocca un Pokémon per modificarlo, <b>+</b> per aggiungerne uno. EVs: 66 in totale, massimo 32 per statistica.</p>
   <div class="six-grid" id="my-team"></div>
   <div class="bar-act">
     <button type="button" class="btn pri ic" id="save" disabled aria-label="Salva modifiche" title="Salva modifiche"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M8 3v5h7V3"/><rect x="8" y="13" width="8" height="6" rx="1"/></svg></button>
@@ -814,6 +833,18 @@ h1,h2,h3{font-style:italic}
   </div>
   <div class="ed" id="editor" hidden aria-labelledby="ed-name"></div>
   <div class="idea-box" id="ideas" hidden></div>
+</section>
+
+<section class="card" id="spo" aria-labelledby="t-spo">
+  <div class="card-head"><div><h2 id="t-spo">Ottimizza spread</h2><p>Scrivi cosa deve reggere, battere o superare: trovi la spread che costa meno EVs.</p></div><details class="info"><summary>Come funziona</summary><div>
+    <p>Con gli EVs liberi fa dei ritocchi. Una statistica che il team può mandare a +1 va su un valore pari: ×1,5 si arrotonda per difetto e un dispari perde mezzo punto. Gli HP vanno sul numero migliore per lo strumento, l’abilità e le mosse del Pokémon, da soli se bastano 4 EVs. Li puoi togliere uno per uno.</p>
+    <p>Propone anche le speed tier: poca Velocità in più che supera i Pokémon più usati nel meta. Le nature vengono dai team dei tornei; di ogni avversario conta la Velocità massima con quella natura (32 EVs), per le Mega quella della forma Mega. Choice Scarf e Unburden (con Seed o White Herb consumati) contano; abilità come Swift Swim no. Se il team ha Tailwind, sotto trovi anche chi superi con la Velocità doppia, contro avversari senza Tailwind. Se ha Trick Room, trovi chi è ancora più lento di te e chi superi con una natura che abbassa la Velocità: lì conta la Velocità minima (0 EVs), solo con nature neutre o che la abbassano. +Spe e −Spe dicono se la natura dell’avversario alza o abbassa la Velocità.</p>
+    <p>Tutte le richieste valgono insieme. A parità di EVs vince la spread con più HP; gli EVs avanzati restano liberi.</p>
+    <p>Ogni boost lo scrivi tu, anche quello di Seed e Intimidate. Life Orb, Assault Vest, bacche e abilità contano da sole.</p>
+    <p>L’avversario parte dal set più giocato: correggilo come vuoi. Il danno ha 16 roll: uno vale il 6,25%.</p>
+    <p>La precisione delle mosse non conta, i brutti colpi solo se li segni.</p>
+  </div></details></div>
+  <div id="spo-body"></div>
 </section>
 
 <section class="card" aria-labelledby="t-weak">
@@ -847,7 +878,7 @@ h1,h2,h3{font-style:italic}
         </div>
         <div class="one-pane" id="one-paste" hidden>
           <label class="fld"><span>Link pokepast.es o team in formato Showdown</span><textarea id="one-text" spellcheck="false" placeholder="Incineroar @ Sitrus Berry&#10;Ability: Intimidate&#10;Level: 50&#10;EVs: 32 HP / 20 Def / 14 SpD&#10;Careful Nature&#10;- Fake Out&#10;- ..."></textarea></label>
-          <div class="mu-save"><button type="button" class="btn pri" id="one-add" disabled>Aggiungi</button><p class="st-msg" id="one-pmsg" role="status">Si usano le spread del paste (EV convertiti in SP).</p></div>
+          <div class="mu-save"><button type="button" class="btn pri" id="one-add" disabled>Aggiungi</button><p class="st-msg" id="one-pmsg" role="status">Si usano le spread del paste (gli EVs classici, fino a 252, vengono convertiti).</p></div>
         </div>
       </div>
     </div>
@@ -1009,7 +1040,7 @@ h1,h2,h3{font-style:italic}
       <p>Il team scelto qui decide quali replay vedi nella lista e a quale team vanno quelli che importi, dal PASRS o con un link. «Tutti i replay» mostra ogni voce; «Senza team» solo quelle non collegate a un team. Con queste due scelte gli import restano senza team.</p>
       <p>Una voce si sposta in un altro team dal menu «Team» in fondo alla voce.</p>
       <p>Bo1 o Bo3 si capisce dal link e dal formato del replay. Una partita Bo1 è una voce a sé, con il vincitore evidenziato. Le partite di un Bo3 (stessa serie, oppure stessi giocatori e stessi team) stanno in una sola voce: chi vince almeno 2 partite vince la serie. Se mancano partite, la voce mostra il punteggio delle sole partite importate.</p>
-      <p>Nella voce: i 6 Pokémon con strumento, abilità e mosse (sbiaditi quelli mai portati) e, per ogni partita, i 4 portati con il vincitore. Gli SP non sono nel replay.</p>
+      <p>Nella voce: i 6 Pokémon con strumento, abilità e mosse (sbiaditi quelli mai portati) e, per ogni partita, i 4 portati con il vincitore. Gli EVs non sono nel replay.</p>
     </div></details>
   </div>
   <div class="rp-pick" id="rp-pick">
@@ -1063,6 +1094,7 @@ h1,h2,h3{font-style:italic}
 
 <!-- traduttore delle note del giocatore («Il tuo piano», matchup specifici) -->
 <script src="tools/sim/notes.js"></script>
+<script src="tools/damage/spread.js"></script>
 <script>
 
 /* --- il mio team: tipi, nature, team di partenza --- */
@@ -1441,7 +1473,7 @@ function drawTeams(){
     var top=el('div','top');top.append(el('span','who',t.who),el('span','rec',t.rec));
     var ev=el('div','ev',t.ev+(t.date?' · '+fmtDay(t.date):''));
     var six=el('div','six');ids.forEach(function(id){var i=sprById(id,nameOf(id));i.title=nameOf(id);six.appendChild(i)});
-    var tag=el('div','tag');tag.append(document.createTextNode((t.arch||[]).map(archName).concat(t.sets.some(function(s){return s.sp})?'SP veri':[],t.off&&t.off.length?'Fuori dal meta: '+t.off.map(nameOf).join(', '):[]).join(' · ')));
+    var tag=el('div','tag');tag.append(document.createTextNode((t.arch||[]).map(archName).concat(t.sets.some(function(s){return s.sp})?'EVs veri':[],t.off&&t.off.length?'Fuori dal meta: '+t.off.map(nameOf).join(', '):[]).join(' · ')));
     if(/^https:\/\//.test(t.link||'')){var a=el('a','lnk','Lista del team');a.href=t.link;a.target='_blank';a.rel='noopener';tag.appendChild(a)}
     /* copia il team in «I miei team» come lista aperta (OTS), con le spread più giocate */
     var cp=el('button','btn cp','Copia nei miei team');cp.type='button';cp.title='Crea un nuovo team in «I miei team» con questi 6 Pokémon';
@@ -1513,7 +1545,7 @@ function drawMetaBar(){
   var days=(Date.now()-Date.parse(META.updated))/864e5;
   a.className='age'+(days>7?' old':'');
   /* top team dei tornei per fonte (tools/fetch-tournaments.ps1): il dettaglio sta nel title */
-  var src=META.sources||{},SRCN={po:'tornei ufficiali',vr:'Victory Road',lt:'Limitless',ot:'team pubblicati con gli SP',wc:'World Cup'},more=Object.keys(SRCN).filter(function(k){return src[k]}),nt=more.reduce(function(n,k){return n+src[k]},0);
+  var src=META.sources||{},SRCN={po:'tornei ufficiali',vr:'Victory Road',lt:'Limitless',ot:'team pubblicati con gli EVs',wc:'World Cup'},more=Object.keys(SRCN).filter(function(k){return src[k]}),nt=more.reduce(function(n,k){return n+src[k]},0);
   a.title=more.length?'Top team: '+more.map(function(k){return fmtN(src[k])+' '+SRCN[k]}).join(', ')+(src.sp?'. Spread vere per '+src.sp+' team.':'.'):'';
   a.append(document.createTextNode('Dati dei tornei del '),el('b','',fmtLong(META.updated)),document.createTextNode(' · '+fmtN(META.totalTeams)+' team list'+(more.length?', '+fmtN(nt)+' top team':'')+(metaFrom==='local'?' · scaricati su questo PC':'')+(days>7?' · più di una settimana fa':'')));
 }
@@ -1672,7 +1704,7 @@ var READY=Promise.all([
   /* controlli su un set: elenco di problemi in italiano */
   function problems(set){
     var s=S(set.s),out=[];if(!s)return ['Pokémon non riconosciuto'];
-    var tot=sum(set.sp);if(tot>66)out.push('Punti statistica: '+tot+' su 66');
+    var tot=sum(set.sp);if(tot>66)out.push('EVs: '+tot+' su 66');
     if(set.sp.some(function(v){return v>32||v<0}))out.push('Massimo 32 punti per statistica');
     if(isMega(s)&&set.item!==s.req)out.push('La Mega richiede '+s.req);
     if(set.item&&D.items.indexOf(set.item)<0)out.push('Strumento non disponibile: '+set.item);
@@ -1744,7 +1776,7 @@ var READY=Promise.all([
     sel=team.length-1;renderTeam();
   }
   /* il campo ancora attivo si conferma prima di cambiare selezione, altrimenti lo farebbe mentre l'editor si ridisegna, sul Pokémon sbagliato */
-  function select(i){var a=document.activeElement;if(a&&$('editor').contains(a))a.blur();sel=i;drawCards();drawEditor();refreshBar();if(i!==-1)$('editor').scrollIntoView({block:'nearest',behavior:'smooth'})}
+  function select(i){var a=document.activeElement;if(a&&$('editor').contains(a))a.blur();sel=i;drawCards();drawEditor();drawSpread();refreshBar();if(i!==-1)$('editor').scrollIntoView({block:'nearest',behavior:'smooth'})}
 
   /* --- editor del Pokémon selezionato --- */
   function fld(label,input,hintId){var f=el('div','fld'),c=input.querySelector?input.querySelector('input,select')||input:input,l=el('label','',label);if(c.id)l.htmlFor=c.id;f.append(l,input);var h=el('span','hint');if(hintId)h.id=hintId;f.appendChild(h);return f}
@@ -1807,7 +1839,7 @@ var READY=Promise.all([
   }
   function natSub(k){var n=NAT[k],f=document.createDocumentFragment();if(!n.length){f.appendChild(document.createTextNode('neutra'));return f}f.append(el('span','up','+'+STL[STK.indexOf(n[0])]),el('span','dn','−'+STL[STK.indexOf(n[1])]));return f}
   function hint(id,parts,err){var h=$(id);if(!h)return;h.textContent='';h.className='hint'+(err?' err':'');parts.forEach(function(p){h.append(typeof p==='string'?document.createTextNode(p):p)})}
-  function changed(){drawCards();drawWeak();drawAlerts();refreshBar();noteStale();drawOpt()}
+  function changed(){drawCards();drawSpread();drawWeak();drawAlerts();refreshBar();noteStale();drawOpt()}
   function moveHint(k){
     var set=team[sel],s=S(set.s),id=set.mv[k],box=$('mv'+k),m=mv(id);
     if(box.dataset.bad){hint('mvh'+k,[box.dataset.bad],true);box.classList.add('inv');return}
@@ -1825,7 +1857,7 @@ var READY=Promise.all([
       r.title=c?'Natura '+set.nat+': '+STL[i]+(c==='up'?' +10%':' −10%'):'';
       var rg=$('sp'+i);rg.value=set.sp[i];rg.style.setProperty('--p',(set.sp[i]/32*100)+'%');rg.setAttribute('aria-valuetext',set.sp[i]+' punti, '+STL[i]+' '+v+(c==='up'?', bonus natura':c==='dn'?', malus natura':''));
     });
-    var tot=sum(set.sp),t=$('sp-tot');t.textContent='Totale '+tot+' / 66'+(tot>66?': troppi punti':tot<66?' ('+(66-tot)+' da assegnare)':'');t.className='sp-tot'+(tot>66?' err':'');
+    var tot=sum(set.sp),t=$('sp-tot');t.textContent='Totale '+tot+' / 66'+(tot>66?': troppi punti':tot<66?' ('+(66-tot)+' da assegnare)':'');t.className='sp-tot'+(tot>66?' err':tot<66?' left':'');
   }
   /* campo «Pokémon» dell'editor: commit(id) solo con un nome riconosciuto */
   function speciesCombo(val,commit){
@@ -1898,7 +1930,7 @@ var READY=Promise.all([
     /* azioni */
     var act=el('div','bar-act');
     if(team.length>1){var rm=el('button','btn warn','Togli dal team');rm.type='button';rm.onclick=function(){team.splice(sel,1);sel=-1;renderTeam()};act.appendChild(rm)}
-    ed.append(top,g,el('h4','','Mosse'),mg,el('h4','','Punti statistica'),sw,tot,el('p','note','Valori a livello 50 con la formula di Champions: HP = base + punti + 75, altre statistiche = base + punti + 20, poi la natura (×1,1 o ×0,9).'),act);
+    ed.append(top,g,el('h4','','Mosse'),mg,el('h4','','EVs'),sw,tot,act);
     drawStats();itemHint();natHint(set.nat);for(var j=0;j<4;j++)moveHint(j);
   }
   function natHint(k){var n=NAT[k];if(!n)return;hint('h-na',n.length?[el('span','up','+10% '+STL[STK.indexOf(n[0])]),' · ',el('span','dn','−10% '+STL[STK.indexOf(n[1])])]:['Nessun effetto sulle statistiche'])}
@@ -3754,6 +3786,322 @@ var READY=Promise.all([
     b.style.width=(run.tot?Math.min(100,Math.round(100*run.done/run.tot)):0)+'%';
     t.textContent=(run.tid!==teams[active].id?'Per «'+run.name+'»: ':'')+(run.k?'Fase '+run.k+' di 5 · ':'')+run.phase+(run.tot?' · '+Math.min(run.done,run.tot)+' partite su '+run.tot:'');
   }
+  /* --- «Ottimizza spread», in «Squadra» sotto l'editor: il minor numero di SP che soddisfa le richieste del giocatore (attacco, difesa, velocità).
+     La ricerca sta in tools/damage/spread.js (schema delle righe in testa al file) e gira in tools/damage/spread-worker.js col motore dei danni.
+     Ogni boost lo scrive il giocatore, mai aggiunto da solo (deciso dall'utente il 28/12/2026): il Seed si segnala, non si applica.
+     SPR.t[tid].m[forma base] = {nat:'best'|'mine'|natura, rows}, in localStorage, fuori dal backup. I risultati (SPR.res) restano solo a pagina aperta */
+  var SPR={t:{},id:'',res:{},w:null,run:null,n:0,open:{}},SPR_KEY='vgc-spread-v1',SPR_MAX=10;
+  var SPR_G=[['atk','Attacco','KO in un colpo'],['def','Difesa','Reggi un colpo'],['spe','Velocità','Più veloce di']];
+  var SPR_WX=[['','Nessuno'],['sun','Sole'],['rain','Pioggia'],['sand','Sabbia'],['snow','Neve']],SPR_TR=[['','Nessuno'],['electric','Electric'],['grassy','Grassy'],['misty','Misty'],['psychic','Psychic']];
+  try{var s0=JSON.parse(localStorage.getItem(SPR_KEY)||'{}');if(s0&&s0.v===1&&s0.t)Object.keys(s0.t).forEach(function(k){var x=s0.t[k];if(x&&x.m&&typeof x.m==='object')SPR.t[k]=x})}catch(e){}
+  function sprKeep(){
+    var ids=Object.keys(SPR.t).sort(function(a,b){return (SPR.t[b].seen||0)-(SPR.t[a].seen||0)}).slice(0,50),r={};ids.forEach(function(k){r[k]=SPR.t[k]});
+    try{localStorage.setItem(SPR_KEY,JSON.stringify({v:1,t:r}))}catch(e){}
+  }
+  function sprSet(){return team.filter(function(x){return S(x.s)&&baseId(x.s)===SPR.id})[0]||null}
+  function sprKey(){return teams[active].id+' '+SPR.id}
+  function sprBox(make){
+    var T=SPR.t[teams[active].id],b=T&&T.m[SPR.id];
+    if(!b||!Array.isArray(b.rows)){b={nat:'best',rows:[]};if(make){if(!T)T=SPR.t[teams[active].id]={m:{}};T.m[SPR.id]=b}}
+    b.rows=b.rows.filter(function(r){return r&&r.foe&&S(r.foe.s)&&Array.isArray(r.foe.sp)});return b;
+  }
+  function sprEdit(b){var T=SPR.t[teams[active].id];if(T)T.seen=Date.now();sprKeep();sprOut()}
+  /* cosa entra nel calcolo: se cambia, il risultato a schermo è vecchio */
+  function sprAsk(set,b){
+    var s=S(set.s),cat=set.mv.map(mv).filter(Boolean).map(function(m){return m.cat});
+    return {me:{s:s.id,item:set.item,ab:battleAb(set,s),types:s.types},nat:b.nat==='mine'?set.nat:b.nat,cur:set.nat,use:{ph:cat.indexOf('Ph')>-1,sp:cat.indexOf('Sp')>-1},
+      rows:b.rows.map(function(r){var f=S(r.foe.s);return Object.assign({},r,{uid:undefined,foe:Object.assign({},r.foe,{ab:battleAb(r.foe,f)})})}),tune:sprTune(set,b,cat)};
+  }
+  /* ritocchi: quali statistiche il team può mandare a +1 e quali effetti contano gli HP. b.tune = scelte del giocatore {chiave:0 tolto|1 voluto} */
+  function sprTune(set,b,cat){
+    var s=S(set.s),t=VGCSpread.rules({item:set.item,ab:battleAb(set,s),mv:set.mv,types:s.types,use:{ph:cat.indexOf('Ph')>-1,sp:cat.indexOf('Sp')>-1}},
+      team.filter(function(x){return x!==set&&S(x.s)}).map(function(x){return {name:nameOf(x.s),ab:battleAb(x,S(x.s)),mv:x.mv}}),b.rows.map(function(r){return Object.assign({cat:(mv(r.mv)||{}).cat},r)}));
+    t.set=Object.assign({},b.tune);if(set.mv.indexOf('trickroom')>-1)t.tier=false;function has(m){return team.some(function(x){return S(x.s)&&x.mv.indexOf(m)>-1})}t.tw=has('tailwind');t.tr=has('trickroom');return t;
+  }
+  /* speed tier del meta, calcolate una volta dai top team (nature vere, SP al massimo) e dall'uso */
+  function sprTiers(){
+    if(SPR.tiers&&SPR.tiersOf===META)return SPR.tiers;
+    var u={};META.usage.forEach(function(x){u[x.id]=x.u});SPR.tiersOf=META;
+    return SPR.tiers=VGCSpread.tiers(META.teams,u,{base:baseId,spe:function(id){var s=S(id);return s?s.bs[5]:0}});
+  }
+  function sprSig(a){return JSON.stringify([a.me,a.nat,a.use,a.rows,a.tune])}
+  function sprBy(q){
+    if(q.t==='row')return 'il boost scritto nelle richieste';
+    if(q.t==='end')return {sand:'Sabbia',brn:'Scottatura',psn:'Veleno'}[q.id]+(q.mate?' di '+q.mate:'');
+    return (q.t==='mv'?(mv(q.id)||{name:q.id}).name:q.id)+(q.mate?' di '+q.mate:'');
+  }
+  /* i Pokémon superati da un consiglio di Velocità: foto, strumento che la cambia (Choice Scarf, o quello che attiva Unburden), effetto della natura (+Spe, −Spe, Spe = neutra) e Velocità */
+  /* prima al massimo 6, solo i più usati: specie fra le prime 50 e quel set almeno nell'1% dei team. Gli altri dietro il «+». Sempre dal più veloce */
+  function sprOver(L){
+    var w=el('div','spo-ov'),n=6,top={};META.usage.slice(0,50).forEach(function(x){top[x.id]=1});
+    var first=L.filter(function(o){return top[baseId(o.id)]&&o.w>=1}).sort(function(a,b){return b.w-a.w}).slice(0,n);
+    function fast(a,b){return b.v-a.v||b.w-a.w}
+    var rest=L.filter(function(o){return first.indexOf(o)<0}).sort(fast),hid=[];
+    first.sort(fast).concat(rest).forEach(function(o,i){
+      var c=el('div'),p=el('span','spo-pk'),t=el('span','spo-pt');p.appendChild(sprById(o.id,''));
+      t.append(el('b','',nameOf(o.id)),el('small','',(o.d>0?'+Spe ':o.d<0?'−Spe ':'Spe ')+o.v));
+      var it=o.it?[o.it]:o.un,x=o.it||(o.un.length?'Unburden'+(o.v2?' · '+o.v2:''):'');if(o.ub)x+=(x?' · ':'')+'col tuo Unburden';
+      if(x){var r=el('small','spo-it');it.forEach(function(n){var i=itemIcon(n);i.title=n;r.appendChild(i)});r.appendChild(el('span','',x));t.appendChild(r)}
+      c.append(p,t);w.appendChild(c);if(i>=first.length){c.hidden=true;hid.push(c)}
+    });
+    if(hid.length){
+      var m=el('button','spo-more');m.type='button';
+      var set=function(on){hid.forEach(function(c){c.hidden=!on});m.setAttribute('aria-expanded',on);m.textContent=on?'− Mostra meno':'+ '+(hid.length>1?hid.length+' altri':'1 altro')};
+      m.onclick=function(){set(m.getAttribute('aria-expanded')!=='true')};set(false);w.appendChild(m);
+    }
+    return w;
+  }
+  /* legenda delle speed tier: una volta sola, sopra il primo elenco di Pokémon */
+  function sprLeg(){
+    var l=el('li','spo-leg');
+    [['+Spe','natura che alza la Speed'],['−Spe','natura che la abbassa'],['Spe','natura neutra']].forEach(function(x){var s=el('span');s.append(el('b','',x[0]),' '+x[1]);l.appendChild(s)});
+    return l;
+  }
+  /* una riga dei ritocchi: titolo e spiegazione */
+  function sprTip(x){
+    var c=x.st==='ok'?'già a posto':x.cost?'+'+x.cost+' EVs':'';
+    if(x.k==='trick')return x.st==='ok'?{t:'Spe a '+x.to,c:'adesso',s:x.over.length?'Lenti quanto te o di più:':'Nessuno nel meta è più lento di te.',over:x.over}
+      :{t:'Spe a '+x.to+' con '+x.nat,c:x.cost?(x.cost>0?'+':'−')+Math.abs(x.cost)+' EVs':'stessi EVs',s:'Agisci prima anche di:',over:x.over};
+    if(x.k==='tier'){
+      if(x.st==='no')return {t:'Spe a '+x.to,c:'',s:'Non ci si arriva più con gli EVs liberi.'};
+      return {t:'Spe a '+x.to,c:c,s:x.over.length?'Superi'+(x.more?' anche':'')+':':'Velocità scelta da te.',over:x.over};
+    }
+    if(x.j!=null){
+      var n=STL[x.j],why=x.by.map(sprBy).filter(function(v,i,a){return a.indexOf(v)===i}),w=why.slice(0,3).join(', ')+(why.length>3?' e altri '+(why.length-3):'');
+      if(x.st==='off'||x.st==='no')return {t:n+' a '+x.to+', dispari',c:x.st==='off'?c:'',s:'A +1 vale '+Math.floor(x.to*1.5)+' e perde mezzo punto ('+w+').'+(x.st==='no'?' Non si può alzare.':'')};
+      return {t:n+' a '+x.to+', pari',c:c,s:'A +1 vale '+x.to*1.5+' ('+w+').'};
+    }
+    var id=x.by.id,by=sprBy(x.by),f=Math.floor(x.to/x.n),up=x.to+1,
+      s=id==='Sitrus Berry'?by+' scatta a '+x.to/2+' HP e ne cura '+f+'.':id==='Emergency Exit'||id==='Berserk'?by+' scatta a '+x.to/2+' HP, la metà esatta.':
+        x.r<0?by+(id==='substitute'?' costa ':' toglie ')+f+' HP: con '+up+' HP sarebbero '+(f+1)+'.':by+' cura '+f+' HP'+(id==='Regenerator'?' a ogni cambio.':id==='Cheek Pouch'?' in più con la bacca.':/Absorb|Earth Eater/.test(id)?' quando assorbe una mossa.':id==='Dry Skin'||id==='Rain Dish'?' a turno sotto la pioggia.':id==='Ice Body'?' a turno sotto la neve.':' a turno.');
+    if(x.st==='no')return {t:'HP a '+x.to,c:'',s:'Per '+by+' servirebbe un altro valore, ma non ci sta.'};
+    return {t:'HP a '+x.to,c:c,s:s};
+  }
+  /* mosse che fanno danno; prima quelle del set (first), nell'ordine dato */
+  function sprMoves(s,first){
+    var all=learns(s).map(mv).filter(function(m){return m&&m.cat!=='St'}).sort(function(a,b){return a.name.localeCompare(b.name)});
+    var f=(first||[]).map(mv).filter(function(m){return m&&m.cat!=='St'});
+    return f.concat(all.filter(function(m){return !f.some(function(x){return x.id===m.id})}));
+  }
+  /* l'avversario parte dal set più giocato: strumento, abilità, natura e mosse dai top team, spread come nel simulatore */
+  function sprFoe(id){
+    var s=S(id),c={item:{},ab:{},nat:{},mv:{}};
+    function add(k,v){if(v)c[k][v]=(c[k][v]||0)+1}
+    function top(k){return Object.keys(c[k]).sort(function(a,b){return c[k][b]-c[k][a]})}
+    (META&&META.teams||[]).forEach(function(t){t.sets.forEach(function(o){if(o.id!==id)return;add('item',o.item);add('ab',o.ab);add('nat',o.nat);(o.mv||[]).forEach(function(m){add('mv',m)})})});
+    var mvs=top('mv').slice(0,4),k=spreadFor(SETS&&SETS[baseId(id)],mvs);if(!k||!k.sp||k.sp.length!==6)k=calcSpread(s,mvs,top('ab')[0]);
+    var nat=top('nat')[0]||k.nat;
+    return {foe:{s:id,item:isMega(s)?s.req:findIn(D.items,top('item')[0]||'')||'',ab:findIn(abOptions(s),top('ab')[0]||'')||abOptions(s)[0]||'',nat:NAT[nat]?nat:'Serious',sp:k.sp.map(function(v){return Math.max(0,Math.min(32,+v||0))})},mvs:mvs};
+  }
+  function sprField(r,set){
+    var W={'Drought':'sun','Orichalcum Pulse':'sun','Drizzle':'rain','Sand Stream':'sand','Snow Warning':'snow'},T={'Electric Surge':'electric','Hadron Engine':'electric','Grassy Surge':'grassy','Misty Surge':'misty','Psychic Surge':'psychic'};
+    var L=[battleAb(set,S(set.s)),battleAb(r.foe,S(r.foe.s))],sd=/^(\w+) Seed$/.exec(set.item||'');r.wx='';r.tr='';
+    L.forEach(function(a){if(W[a])r.wx=W[a];if(T[a])r.tr=T[a]});
+    if(!r.tr&&sd&&SPR_TR.some(function(x){return x[0]===sd[1].toLowerCase()}))r.tr=sd[1].toLowerCase();
+  }
+  function sprPickFoe(r,id,set){
+    var q=sprFoe(id);r.foe=q.foe;r.uf=0;sprField(r,set);
+    /* in difesa si parte dalla sua mossa più forte tra le più giocate */
+    if(r.k==='def'){var s=S(id),w=function(m){return m.bp*(s.types.indexOf(mvType(m,battleAb(q.foe,s)))>-1?1.5:1)},L=q.mvs.map(mv).filter(function(m){return m&&m.cat!=='St'}).sort(function(a,b){return w(b)-w(a)});if(!L.length)L=sprMoves(s);r.mv=L[0]?L[0].id:''}
+  }
+  function sprCount(b,k){return b.rows.filter(function(r){return r.k===k}).length}
+  function sprAdd(k){
+    var set=sprSet();if(!set||!META)return;
+    loadSets().then(function(){
+      var b=sprBox(true);if(set!==sprSet()||sprCount(b,k)>=SPR_MAX)return;
+      var r={uid:'q'+Date.now().toString(36)+(SPR.n++),k:k,foe:null,mv:'',bm:0,bf:0,wx:'',tr:'',one:0,hp:100,acc:0,end:''};
+      if(k==='atk'){var m=sprMoves(S(set.s),set.mv)[0];r.mv=m?m.id:''}
+      sprPickFoe(r,(META.usage[0]&&S(META.usage[0].id)?META.usage[0].id:META.teams[0].sets[0].id),set);
+      b.rows.push(r);SPR.open={};SPR.open[r.uid]=1;sprEdit(b);drawSpread();
+      var f=$(r.uid+'sp');if(f)f.focus();
+    });
+  }
+  function sgn(n){return (n>0?'+':n<0?'−':'')+Math.abs(n)}
+  function sprSp(sp){return STK.map(function(k,i){return sp[i]?sp[i]+' '+STL[i]:''}).filter(Boolean).join(' / ')||'0 EVs'}
+  /* nomi delle statistiche a cui si applicano i due boost della riga */
+  function sprBst(r){
+    if(r.k==='spe')return {m:'Spe',f:'Spe'};
+    var q=VGCSpread.stats(r.mv,(mv(r.mv)||{}).cat),L=function(k){return STL[STK.indexOf(k)]};
+    return r.k==='atk'?{m:q.foul?'Atk del bersaglio':L(q.off),f:L(q.def)}:{m:L(q.def),f:q.foul?'mio Atk':L(q.off)};
+  }
+  function sprName(r){
+    var m=mv(r.mv),b=sprBst(r),f=nameOf(r.foe.s),bm=r.bm?' a '+sgn(r.bm)+' '+b.m:'';
+    return r.k==='spe'?'Più veloce di '+f+bm:r.k==='atk'?(m?m.name:'Nessuna mossa')+bm+' su '+f+(r.bf?' a '+sgn(r.bf)+' '+b.f:''):'Reggi '+(m?m.name:'nessuna mossa')+' di '+f+(r.bf?' a '+sgn(r.bf)+' '+b.f:'')+bm.replace(' a ',', tu a ');
+  }
+  function sprSub(r){
+    var x=[r.foe.nat+' '+sprSp(r.foe.sp)];if(r.foe.item)x.push(r.foe.item+(r.uf?' consumato':''));
+    if(r.bf&&r.k==='spe')x.push('lui a '+sgn(r.bf)+' Spe');
+    [[SPR_WX,r.wx],[SPR_TR,r.tr]].forEach(function(q){if(q[1])x.push(q[0].filter(function(o){return o[0]===q[1]})[0][1]+(q[0]===SPR_TR?' Terrain':''))});
+    if(r.k!=='spe'&&sprArea(r))x.push(r.one?'bersaglio singolo':'ad area');if(r.k!=='spe'&&r.hp<100)x.push(r.hp+'% dei PS');
+    SPR_CK[r.k].forEach(function(c){if(r[c[0]])x.push(c[1])});if(r.end)x.push(SPR_END.filter(function(o){return o[0]===r.end})[0][1]);
+    return x.join(' · ');
+  }
+  function sprArea(r){var a=D.moves[r.mv];return !!(a&&a[5])}
+  var SPR_END=[['','Nessuno'],['sand','Sabbia (1/16)'],['brn','Scottatura (1/16)'],['psn','Veleno (1/8)']];
+  var SPR_CK={atk:[['hh','Helping Hand'],['burn','Io scottato'],['ref','Reflect'],['ls','Light Screen'],['fg','Friend Guard'],['crit','Brutto colpo']],
+    def:[['hh','Helping Hand'],['burn','Lui scottato'],['ref','Reflect'],['ls','Light Screen'],['fg','Friend Guard'],['crit','Brutto colpo']],
+    spe:[['tm','Mio Tailwind'],['tf','Suo Tailwind'],['pm','Io paralizzato'],['pf','Lui paralizzato']]};
+
+  function drawSpread(){
+    var box=$('spo-body');if(!box||!D)return;
+    var L=team.filter(function(x){return S(x.s)});cbClose();
+    if(sel>-1&&team[sel]&&S(team[sel].s)&&SPR.sel!==team[sel])SPR.id=baseId(team[sel].s);SPR.sel=sel>-1?team[sel]:null;
+    if(!L.some(function(x){return baseId(x.s)===SPR.id}))SPR.id=L[0]?baseId(L[0].s):'';
+    box.textContent='';
+    if(!L.length){box.appendChild(el('p','calc-note','Aggiungi un Pokémon al team per cercare la sua spread.'));return}
+    var set=sprSet(),b=sprBox(false),who=el('div','spo-who');who.setAttribute('role','group');who.setAttribute('aria-label','Pokémon da ottimizzare');
+    L.forEach(function(x){var id=baseId(x.s),q=el('button');q.type='button';q.title=nameOf(x.s);q.setAttribute('aria-label',nameOf(x.s));q.setAttribute('aria-pressed',String(id===SPR.id));q.appendChild(sprById(x.s,''));q.onclick=function(){SPR.id=id;drawSpread()};who.appendChild(q)});
+    var top=el('div','spo-top'),me=el('div','spo-me'),nl=el('label','fld'),ns=el('select');
+    me.append(el('b','',nameOf(set.s)),el('small','',[set.item||'nessuno strumento',battleAb(set,S(set.s))].filter(Boolean).join(' · ')));
+    [['best','Cerca la migliore'],['mine','La sua: '+set.nat]].concat(NAT[b.nat]?[[b.nat,b.nat]]:[]).forEach(function(o){var e=el('option','',o[1]);e.value=o[0];ns.appendChild(e)});
+    ns.value=b.nat;ns.onchange=function(){var B=sprBox(true);B.nat=ns.value;sprEdit(B)};nl.append(el('span','','Natura'),ns);top.append(me,nl);box.append(who,top);mselect(ns);
+    SPR_G.forEach(function(g){
+      var sec=el('section','spo-g'),h=el('div','spo-gh'),t=el('div'),n=sprCount(b,g[0]),add=el('button','sq-add'),ls=el('div','mu-list');
+      t.append(el('h3','',g[1]),el('small','',g[2]));add.type='button';add.append(el('span','plus','+'),el('span','',n>=SPR_MAX?'Massimo '+SPR_MAX+' calcoli':n?'Aggiungi un altro calcolo':'Aggiungi un calcolo'));add.setAttribute('aria-label',add.lastChild.textContent+': '+g[1]);add.disabled=!META||n>=SPR_MAX;add.onclick=function(){sprAdd(g[0])};
+      h.append(t);if(n)h.appendChild(el('span','mu-n',String(n)));sec.append(h,ls,add);box.appendChild(sec);
+      b.rows.forEach(function(r){if(r.k===g[0])ls.appendChild(sprRow(r,set))});
+    });
+    var act=el('div','sim-act'),go=el('button','btn pri','Calcola');go.type='button';go.id='spo-go';go.onclick=sprGo;act.appendChild(go);
+    if(b.rows.length){
+      /* svuota calcoli, ritocchi e risultato di questo Pokémon; il team non si tocca. Chiede un secondo clic */
+      var cl=el('button','btn','Pulisci'),arm=0;cl.type='button';cl.id='spo-cl';cl.title='Togli tutti i calcoli di '+nameOf(set.s);
+      cl.onclick=function(){
+        if(!arm){cl.textContent='Premi di nuovo per togliere '+(b.rows.length>1?'i '+b.rows.length+' calcoli':'il calcolo');arm=setTimeout(function(){arm=0;cl.textContent='Pulisci'},4000);return}
+        clearTimeout(arm);if(SPR.run)return;
+        var T=SPR.t[teams[active].id];if(T)delete T.m[SPR.id];delete SPR.res[sprKey()];SPR.open={};sprKeep();drawSpread();var f=document.querySelector('.spo-g .sq-add');if(f)f.focus({preventScroll:true});
+      };act.appendChild(cl);
+    }
+    var out=el('div','spo-out');out.id='spo-out';out.setAttribute('aria-live','polite');box.append(act,out);sprOut();
+  }
+  function sprRow(r,set){
+    var d=el('details','mu sq-row'),sm=el('summary'),mini=el('span','mini'),inf=el('span','inf'),nm=el('b'),sb=el('small'),act=el('span','sq-act'),x=el('button','sq-x','×'),built=false;
+    if(!r.uid)r.uid='q'+(SPR.n++);
+    function head(){mini.textContent='';mini.appendChild(sprById(r.foe.s,''));nm.textContent=sprName(r);sb.textContent=sprSub(r);x.setAttribute('aria-label','Togli: '+nm.textContent)}
+    function upd(){head();sprEdit()}
+    function redo(){cbClose();upd();var y=sprRow(r,set);d.replaceWith(y)}
+    x.type='button';x.title='Togli';x.onclick=function(ev){ev.preventDefault();ev.stopPropagation();var B=sprBox(true);B.rows=B.rows.filter(function(q){return q!==r});sprEdit(B);drawSpread()};
+    act.append(x,el('span','sq-chev'));inf.append(nm,sb);sm.append(mini,inf,act);d.appendChild(sm);head();
+    d.addEventListener('toggle',function(){
+      if(d.open)SPR.open[r.uid]=1;else delete SPR.open[r.uid];if(!d.open||built)return;built=true;
+      var bd=el('div','mu-body'),s=S(r.foe.s),u=r.uid,sels=[],mine=r.k==='atk',ms=S(set.s);
+      function pick(t,opts,k,num){var l=el('label','fld'),z=el('select');opts.forEach(function(o){var e=el('option','',o[1]);e.value=o[0];z.appendChild(e)});z.value=String(r[k]==null?'':r[k]);z.onchange=function(){r[k]=num?+z.value:z.value;upd();tips()};l.append(el('span','',t),z);sels.push(z);return l}
+      function cmb(t,id,val,opts,find,put,bad){var c=combo(u+id,val,opts,function(v){var i=$(u+id),f=find(v.trim());if(!i)return;if(f==null){i.classList.add('inv');hint(u+id+'h',[bad],true);return}i.classList.remove('inv');hint(u+id+'h',[]);put(f,i)});return fld(t,c,u+id+'h')}
+      var g1=el('div','ed-grid');
+      g1.appendChild(cmb('Avversario','sp',s.name,function(){return Object.keys(D.species).map(function(k){return {t:D.species[k][0],ico:function(){return sprById(k,'')}}}).sort(function(a,b){return a.t.localeCompare(b.t)})},findSpecies,function(id,i){if(id===r.foe.s){i.value=s.name;return}loadSets().then(function(){sprPickFoe(r,id,set);redo()})},'Pokémon non trovato'));
+      if(r.k!=='spe'){
+        var ML=sprMoves(mine?ms:s,mine?set.mv:sprFoe(r.foe.s).mvs);
+        g1.appendChild(cmb(mine?'La mia mossa':'La sua mossa','mv',(mv(r.mv)||{name:''}).name,function(){return ML.map(function(m){return {t:m.name,ico:function(){return tbox(m.type,'ti')},sub:function(){return document.createTextNode((m.cat==='Ph'?'Fisica':'Speciale')+(m.bp?' · '+m.bp:''))}}})},function(v){var m=ML.filter(function(q){return q.name.toLowerCase()===v.toLowerCase()})[0];return m?m.id:null},function(id){if(id===r.mv)return;r.mv=id;redo()},'Mossa non trovata'));
+      }
+      var it=cmb('Il suo strumento','it',r.foe.item,function(){return D.items.slice().sort().map(function(n){return {t:n,ico:function(){return itemIcon(n)}}})},function(v){return v?findIn(D.items,v):''},function(v,i){i.value=v;if(v===r.foe.item)return;r.foe.item=v;upd()},'Strumento non disponibile');
+      if(isMega(s))it.querySelector('input').disabled=true;g1.appendChild(it);
+      if(isMega(s)){var fa=inp(u+'ab',null,s.abs[0]);fa.disabled=true;g1.appendChild(fld('La sua abilità',fa,u+'abh'))}
+      else g1.appendChild(cmb('La sua abilità','ab',r.foe.ab,function(){return abOptions(s).map(function(a){return {t:a}})},function(v){return findIn(abOptions(s),v)},function(v,i){i.value=v;if(v===r.foe.ab)return;r.foe.ab=v;upd()},'Abilità non disponibile'));
+      g1.appendChild(cmb('La sua natura','na',r.foe.nat,function(){return Object.keys(NAT).map(function(k){return {t:k,sub:function(){return natSub(k)}}})},function(v){return findIn(Object.keys(NAT),v)},function(v,i){i.value=v;if(v===r.foe.nat)return;r.foe.nat=v;upd();tips()},'Natura non valida'));
+      var fs=el('fieldset','spo-sp'),sg=el('div','spo-six'),tot=el('p','calc-note'),rs=el('button','btn','Più giocata');fs.appendChild(el('legend','','I suoi EVs'));
+      var IN=STL.map(function(n,i){var l=el('label','fld'),q=inp(u+'s'+i,null,String(r.foe.sp[i]));q.type='number';q.min=0;q.max=32;q.inputMode='numeric';q.onfocus=function(){q.select()};q.onchange=function(){r.foe.sp[i]=Math.max(0,Math.min(32,Math.round(+q.value)||0));q.value=r.foe.sp[i];upd();tips()};l.append(el('span','',n),q);sg.appendChild(l);return q});
+      rs.type='button';rs.onclick=function(){loadSets().then(function(){var q=sprFoe(r.foe.s).foe;r.foe.sp=q.sp;r.foe.nat=q.nat;redo()})};fs.append(sg,tot,rs);
+      var bn=sprBst(r),bo=[6,5,4,3,2,1,0,-1,-2,-3,-4,-5,-6].map(function(n){return [String(n),n?sgn(n):'0']}),g2=el('div','ed-grid');
+      g2.append(pick(r.k==='atk'&&bn.m.length>3?'Boost '+bn.m:'Mio boost '+bn.m,bo,'bm',1),pick(r.k==='def'&&bn.f.length>3?'Boost '+bn.f:'Suo boost '+bn.f,bo,'bf',1),pick('Meteo',SPR_WX,'wx'),pick('Terreno',SPR_TR,'tr'));
+      if(r.k!=='spe'){
+        if(sprArea(r))g2.appendChild(pick('Bersagli',[['0','Ad area'],['1','Singolo']],'one',1));
+        g2.appendChild(pick(mine?'PS del bersaglio':'I miei PS',[100,90,80,75,70,60,50,40,30,25,20,10].map(function(n){return [String(n),n+'%']}),'hp',1));
+        if(!mine)g2.appendChild(pick('Danno a fine turno',SPR_END,'end'));
+        g2.appendChild(pick('Rischio accettato',[['0','Nessuno'],['1','6,25% (1 roll)'],['2','12,5% (2 roll)']],'acc',1));
+      }
+      var ck=el('div','spo-ck');
+      SPR_CK[r.k].concat(r.foe.item||isMega(s)?isMega(s)?[]:[['uf','Suo strumento consumato']]:[],set.item&&!isMega(ms)?[['um','Mio strumento consumato']]:[]).forEach(function(c){
+        var q=el('button','btn',c[1]);q.type='button';q.setAttribute('aria-pressed',String(!!r[c[0]]));q.onclick=function(){r[c[0]]=r[c[0]]?0:1;q.setAttribute('aria-pressed',String(!!r[c[0]]));upd();tips()};ck.appendChild(q)});
+      var tip=el('p','calc-note');
+      function tips(){
+        IN.forEach(function(q,i){q.value=r.foe.sp[i]});var t=sum(r.foe.sp);tot.className='calc-note'+(t>66?' stale':'');tot.textContent='Totale '+t+' / 66'+(t>66?': troppi EVs':'');
+        var sd=/^(\w+) Seed$/.exec(set.item||''),on=sd&&!r.um&&r.tr===sd[1].toLowerCase(),st=on&&(/Electric|Grassy/.test(sd[1])?'Def':'SpD');
+        tip.textContent=on&&r.k==='def'&&bn.m===st&&!r.bm?set.item+' si consuma, ma il +1 '+st+' non si aggiunge da solo: scrivilo in «Mio boost '+st+'».':'';
+      }
+      bd.append(g1,fs,g2,ck,tip);d.appendChild(bd);sels.forEach(function(z){mselect(z)});tips();
+    });
+    if(SPR.open[r.uid])d.open=true;
+    return d;
+  }
+
+  function sprGo(){
+    var set=sprSet(),b=sprBox(false),key=sprKey();if(!set||SPR.run)return;
+    var bad=!b.rows.length?'Aggiungi almeno una richiesta.':b.rows.some(function(r){return r.k!=='spe'&&!mv(r.mv)})?'Scegli una mossa in ogni richiesta di attacco e difesa.':b.rows.some(function(r){return sum(r.foe.sp)>66})?'Un avversario ha più di 66 EVs: correggi la sua spread.':'';
+    if(bad){SPR.res[key]={err:bad};sprOut();return}
+    var ask=sprAsk(set,b),run=SPR.run={id:++SPR.n,key:key};
+    function end(R){if(SPR.run!==run)return;SPR.run=null;SPR.res[key]=R;sprOut()}
+    function die(m){if(SPR.w){SPR.w.terminate();SPR.w=null}end({err:'Il calcolo non è riuscito'+(m?': '+m:'')+'.'})}
+    try{if(!SPR.w)SPR.w=new Worker('tools/damage/spread-worker.js')}catch(e){die(e&&e.message);return}
+    SPR.w.onerror=function(ev){if(ev.preventDefault)ev.preventDefault();die(ev.message)};
+    SPR.w.onmessage=function(ev){if(ev.data.id!==run.id)return;if(ev.data.error){end({err:'Il calcolo non è riuscito: '+ev.data.error+'.'});return}end({ask:ask,sig:sprSig(ask),r:ev.data.r})};
+    sprOut();
+    loadSets().then(function(){if(SPR.run===run&&SPR.w)SPR.w.postMessage({id:run.id,ask:Object.assign(JSON.parse(JSON.stringify(ask)),{tiers:sprTiers()})})}).catch(function(e){die(e&&e.message)});
+  }
+  function sprPc(p){return String(Math.round(p*10000)/100).replace('.',',')+'%'}
+  function sprP1(a,b){return String(Math.floor(a*1000/b)/10).replace('.',',')}
+  function sprDmg(d){return d.min+'-'+d.max+' su '+d.cur+' PS ('+sprP1(d.min,d.hp)+'-'+sprP1(d.max,d.hp)+'%)'+(d.end?' + '+d.end+' a fine turno':'')}
+  function sprOut(){
+    var o=$('spo-out'),go=$('spo-go');if(!o||!go)return;go.disabled=!!SPR.run;go.textContent=SPR.run?'Calcolo…':'Calcola';if($('spo-cl'))$('spo-cl').disabled=!!SPR.run;
+    o.textContent='';var set=sprSet(),R=SPR.res[sprKey()];if(!R||!set)return;
+    if(R.err){o.appendChild(el('p','calc-note stale',R.err));return}
+    var now=sprAsk(set,sprBox(false)),r=R.r,rows=R.ask.rows;
+    if(sprSig(now)!==R.sig)o.appendChild(el('p','calc-note stale','Il Pokémon o le richieste sono cambiati: premi «Calcola».'));
+    var old=sprSig(now)!==R.sig;
+    function again(fn){var B=sprBox(true);fn(B);sprEdit(B);drawSpread();sprGo()}
+    if(!r.ok){
+      var a=el('div','alert'),ul=el('ul');a.appendChild(el('b','',r.bad.length?'Non si può':r.tot?'Servono '+r.tot+' EVs: '+(r.tot-66)+' di troppo':'Nessuna spread le soddisfa tutte insieme'));
+      r.bad.forEach(function(x){var q=rows[x.i],d=x.d;ul.appendChild(el('li','',sprName(q)+': '+(q.k==='spe'?'arrivi al massimo a '+d.me+' contro '+d.foe+'.':d.hold?d.hold+' lo salva da un colpo solo. Se è già consumato, segnalo nella riga.':!d.max?'la mossa non fa danno.':'anche col massimo degli EVs '+(q.k==='atk'?'fai ':'subisci ')+sprDmg(d)+', '+(q.k==='atk'?'KO mancato':'KO')+' nel '+sprPc(d.risk)+'.')))});
+      r.drop.forEach(function(x){ul.appendChild(el('li','','Senza «'+sprName(rows[x.i])+'» bastano '+x.tot+' EVs.'))});
+      if(ul.children.length)a.appendChild(ul);o.appendChild(a);return;
+    }
+    var hd=el('div','spo-rh');hd.append(el('h3','',r.nat+' · '+r.tot+' EVs su 66'),el('small','',66-r.tot+' EVs liberi'+(r.tot>r.min?' · '+r.min+' senza ritocchi':'')));o.appendChild(hd);
+    var six=el('div','spo-res');STL.forEach(function(n,i){var c=el('div',r.sp[i]?'on':'');c.append(el('small','',n),el('b','',String(r.sp[i])));six.appendChild(c)});o.appendChild(six);
+    var ul2=el('ul','spo-l');
+    r.rows.forEach(function(d,i){
+      var q=rows[i],li=el('li'),ok=d.risk<1e-9;
+      li.append(el('b','',sprName(q)),el('span','',q.k==='spe'?d.me+' contro '+d.foe:sprDmg(d)),el('i',ok?'':'risk',q.k==='spe'?'Più veloce':(d.hold&&q.k==='def'?d.hold+': ':'')+(q.k==='atk'?'KO ':'Reggi ')+sprPc(1-d.risk)));ul2.appendChild(li);
+    });
+    o.appendChild(ul2);
+    if(r.tune&&r.tune.length){
+      /* sotto, a parte, le speed tier con Tailwind e in Trick Room: solo se il team ha la mossa */
+      [['','Ritocchi'],['tw','Speed tier con Tailwind'],['tr','Speed tier in Trick Room']].forEach(function(sec){
+      var LT=r.tune.filter(function(x){return (x.tw?'tw':x.tr?'tr':'')===sec[0]});if(!LT.length)return;
+      var tw=el('div','spo-tw'),tl=el('ul','spo-l');tw.appendChild(el('h4',sec[0],sec[1]));
+      LT.forEach(function(x){
+        var q=sprTip(x);var sc=R.ask.me.item==='Choice Scarf';if(q.over&&q.over.length&&(sc||x.tw))q.s='Con '+(sc?'Choice Scarf':'')+(sc&&x.tw?' e ':'')+(x.tw?'Tailwind':'')+' arrivi a '+Math.floor(x.to*(sc?1.5:1)*(x.tw?2:1))+'. '+q.s;var li=el('li',x.st==='offer'||x.st==='off'?'dim':''),b=el('b','',q.t),bt=null;li.append(b,el('span','',q.s));
+        if(q.c)b.append(' ',el('small','',q.c));if(q.over&&q.over.length){li.classList.add('tier');li.appendChild(sprOver(q.over));if(!o.querySelector('.spo-leg')&&!tl.querySelector('.spo-leg'))tl.appendChild(sprLeg())}
+        /* natura lenta messa da qui: «Togli» rimette quella di prima, finché il giocatore non ne sceglie un'altra */
+        var T0=sprBox(false).tune,was=x.k==='trick'&&x.st==='ok'&&T0&&T0.tr&&T0.tr.nat===sprBox(false).nat?T0.tr.was:null;
+        if(was||x.st==='add'||x.st==='offer'||x.st==='off'||(x.k==='tier'&&x.st==='no')){
+          var on=x.st==='offer'||x.st==='off';bt=el('button','btn',on?'Applica':'Togli');bt.type='button';bt.disabled=old;bt.setAttribute('aria-label',bt.textContent+': '+q.t);
+          bt.onclick=function(){again(function(B){var z=B.tune=B.tune||{};
+            /* un solo valore di HP alla volta: quello appena scelto passa davanti */
+            if(on&&x.j==null&&x.k!=='tier')Object.keys(z).forEach(function(k){if(k.indexOf('hp:')===0&&z[k])delete z[k]});
+            if(x.k==='trick'){if(on){z.tr={nat:x.nat,was:B.nat};B.nat=x.nat;delete z.tier;delete z.tw}else{B.nat=was;delete z.tr}}
+            else if(x.k==='tier'){delete z.tier;delete z.tw;if(on){z.tier=x.to;if(x.tw)z.tw=1}}else if(on&&x.j!=null)delete z[x.k];else z[x.k]=on?1:0;
+          })};li.appendChild(bt);
+        }
+        tl.appendChild(li);
+      });
+      tw.appendChild(tl);o.appendChild(tw);
+      });
+    }
+    /* in fondo: i rischi già presi e quanto si risparmia prendendone uno. accettato = riquadro verde; 6,25% = nota, di più = riquadro giallo */
+    function risk(q,p){return q.k==='atk'?mv(q.mv).name+' può non fare KO su '+nameOf(q.foe.s):mv(q.mv).name+' di '+nameOf(q.foe.s)+' può mandarti KO'}
+    function warn(p,txt,btn,yes){var w=el('div','spo-w'+(yes?' hi yes':p>1/16+1e-9?' hi':''));w.append(el('b','',sprPc(p)),el('span','',txt));if(btn)w.appendChild(btn);o.appendChild(w)}
+    r.rows.forEach(function(d,i){if(rows[i].k!=='spe'&&d.risk>1e-9)warn(d.risk,'Rischio accettato: '+risk(rows[i])+'.',null,true)});
+    r.save.forEach(function(x){
+      var bt=el('button','btn','Accetta');bt.type='button';bt.disabled=old;bt.onclick=function(){again(function(B){B.rows[x.i].acc=x.risk>1/16+1e-9?2:1})};
+      warn(x.risk,'Risparmi '+x.less+' EVs: '+risk(rows[x.i])+'.',bt);
+    });
+    if(r.alts.length){
+      var al=el('div','spo-alt');al.appendChild(el('span','','Altre nature:'));
+      r.alts.forEach(function(x){var bt=el('button','btn',x.nat+' · '+x.tot+' EVs');bt.type='button';bt.title=sprSp(x.sp);bt.disabled=old;bt.onclick=function(){again(function(B){B.nat=x.nat})};al.appendChild(bt)});o.appendChild(al);
+    }
+    var ac=el('div','bar-act'),put=el('button','btn pri','Metti nell’editor'),ms=el('span','st-msg');put.type='button';put.disabled=old;
+    var same=set.nat===r.nat&&set.sp.join()===r.sp.join();if(same){put.disabled=true;ms.textContent=dirty()?'È nell’editor: salva il team per tenerla.':'È già la sua spread.'}
+    put.onclick=function(){var t=sprSet();if(!t)return;t.nat=r.nat;t.sp=r.sp.slice();drawEditor();changed()};
+    ac.append(put,ms);o.appendChild(ac);
+  }
   /* linguetta «Ottimizzazione»: scelta dei team, comandi e risultati */
   function drawOpt(){
     var box=$('opt'),tid=teams[active].id,any=!!D&&optAll(tid).some(optCan),R=OPT.res[tid];box.textContent='';if(!D)return;
@@ -4151,7 +4499,7 @@ var READY=Promise.all([
   var SETS=null;
   function loadSets(){return SETS?Promise.resolve(SETS):getJSON('data/sets.json',true).then(function(j){SETS=j&&j.species||{};return SETS},function(){SETS={};return SETS})}
   /* meta nuovo: anche le spread dei top team vanno rilette (tools/build-sets.ps1 le riscrive insieme al meta) */
-  metaHooks.push(function(){SETS=null});
+  metaHooks.push(function(){SETS=null;drawSpread()});
   /* spread calcolata per una specie senza spread pubblicate (decisione dell'utente, 19/12/2026): si calcola la prima volta che serve
      (simulazione o copia di un top team) e poi si riusa, salvata in localStorage (SPC_KEY). Cambiando le regole sotto, aumentare SPC_V.
      Ruolo dai set della specie nei top team (mosse e abilità più giocate, archetipo dei team), statistiche della forma in battaglia (Mega compresa):
@@ -4388,7 +4736,7 @@ var READY=Promise.all([
   }
 
   /* --- caricamento --- */
-  function renderTeam(){if(!D)return;drawCards();drawIdeas();drawEditor();drawWeak();drawAlerts();drawThreats();drawList();drawSaved();refreshBar()}
+  function renderTeam(){if(!D)return;drawCards();drawIdeas();drawEditor();drawSpread();drawWeak();drawAlerts();drawThreats();drawList();drawSaved();refreshBar()}
   /* lista salvata -> copia di lavoro. Accetta anche il vecchio formato con un solo team ({sets,name}): diventa una lista da uno,
      senza riscrivere nulla finché non si salva */
   function cleanName(n){return typeof n==='string'?n.trim().slice(0,40):''}

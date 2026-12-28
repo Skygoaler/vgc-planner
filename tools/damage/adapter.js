@@ -290,12 +290,12 @@
       stats: st, boosts: { atk: p.boosts[AT], def: p.boosts[DF], spa: p.boosts[SA], spd: p.boosts[SD], spe: p.boosts[SP] } };
   }
 
-  function formatResult(r, move, defender, side) {
+  function formatResult(r, move, defender, side, noKo) {
     var mm = minMax(r.damage, move.hits);
     var minPct = Math.floor(mm[0] * 1000 / defender.maxHP) / 10;
     var maxPct = Math.floor(mm[1] * 1000 / defender.maxHP) / 10;
     var ko;
-    if (move.category === 'Status' || move.name === NO_MOVE) ko = '';
+    if (noKo || move.category === 'Status' || move.name === NO_MOVE) ko = '';
     else ko = getKOChanceText(r.damage, move, defender, side, false, false);
     var dmgText = mm[0] === mm[1] ? mm[0] + ' (' + maxPct + '%)' : mm[0] + '-' + mm[1] + ' (' + minPct + ' - ' + maxPct + '%)';
     return {
@@ -334,8 +334,8 @@
         if (fld.auto.length) warnings.push('Applicato da solo: ' + fld.auto.join(', ') + '.');
       }
       for (var i = 0; i < 4; i++) {
-        if (aChunks[c] && aChunks[c][i]) out.results.push(formatResult(res[0][i], p1.moves[i], p2, fld.field.getSide(1)));
-        if (dChunks[c] && dChunks[c][i]) out.reverse.push(formatResult(res[1][i], p2.moves[i], p1, fld.field.getSide(0)));
+        if (aChunks[c] && aChunks[c][i]) out.results.push(formatResult(res[0][i], p1.moves[i], p2, fld.field.getSide(1), req.noKo));
+        if (dChunks[c] && dChunks[c][i]) out.reverse.push(formatResult(res[1][i], p2.moves[i], p1, fld.field.getSide(0), req.noKo));
       }
     }
     if (!defMoves.length) delete out.reverse;
