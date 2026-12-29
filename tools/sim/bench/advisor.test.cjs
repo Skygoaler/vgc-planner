@@ -211,3 +211,17 @@ test('a missing role and a shared weakness have their places among the candidate
   const r = await A.search(input(6, 2), fake({}, B)), of = w => r.cands.filter(c => c.way === w).map(c => c.set.id);
   assert.ok(of('role').includes('s')); assert.ok(of('cover').includes('t')); assert.ok(r.cands.length <= A.CFG.cands);
 });
+
+test('tweak: same six Pokemon, one set changed', async () => {
+  // fake engine: 'forte' wins every game, 'x*' lose, the rest alternates
+  const seen = [], win = (m, i) => /forte/.test(m) ? 1 : /xx/.test(m) ? 0 : i % 2, env = () => ({ run: async jobs => jobs.map(j => { seen.push(j); return { out: Array.from({ length: j.n }, (_, i) => win(j.mine, j.seed + i)), fallbacks: 0 }; }), phase: () => {} });
+  const team = ['a', 'b', 'c', 'd', 'e', 'f'], opps = [{ name: 'o', text: 'O' }, { name: 'p', text: 'P' }], list = Array.from({ length: 9 }, (_, k) => ({ i: k % 3, text: 'xx' + k, gain: 1 })); list[7].text = 'forte';
+  const r = await A.tweak({ team, opps, list, games: 250, seed: 5 }, env());
+  assert.equal(r.tried.length, 3); assert.equal(r.tried[0].k, 7); assert.equal(r.tried[0].kind, 'ok'); assert.equal(r.base.n, 250); assert.equal(new Set(r.tried.map(t => list[t.k].i)).size, 3);
+  assert.ok(seen.some(j => j.mine === 'a\n\nforte\n\nc\n\nd\n\ne\n\nf')); assert.ok(r.sel.filter(Boolean).length === 9);
+  // the check never plays the games of the selection; few changes go straight to it
+  const sm = seen.filter(j => j.ai === 'smart').map(j => j.seed), fa = seen.filter(j => j.ai === 'fast').map(j => j.seed); assert.ok(!sm.some(s => fa.includes(s)));
+  seen.length = 0; const two = await A.tweak({ team, opps, list: list.slice(0, 2), games: 250 }, env()); assert.equal(two.tried.length, 2); assert.ok(seen.every(j => j.ai === 'smart'));
+  assert.deepEqual((await A.tweak({ team, opps, list: [], games: 250 }, env())).tried, []);
+  await assert.rejects(A.tweak({ team, opps: [], list, games: 250 }, env()));
+});

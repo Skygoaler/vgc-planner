@@ -9,6 +9,7 @@
  *          { op:'show', mine, opp, oppPick, neu, tops, games, seed } -> { win:[game], lose:[game] }: the flowcharts (in worker.js, only with env.flows)
  *  - teamwork(input, env): no opponents and no games: how the members of a team work together, and who would fit in each place (README, "Sinergia nella Squadra").
  *    input: { team, pool, threats }, env: { run }, memo: Map kept by the caller (text -> traits), so that after the first time only new sets are read
+ *  - tweak(input, env): the same six Pokemon with one set changed ("Ritocca i set"), games only
  *  - search(input, env): the whole path, no engine: it sends jobs through env.run(jobs, onDone) -> Promise<[result]>.
  *    input: { team:[Mon], locked:[index], opps:[{ name, text, pick }], pool:[Mon], metaTeams:[[base id]], games,
  *             threats:[{ id, u, text }] (optional: the most used species of the meta, for the holes a change opens: only told, never used to choose) }
@@ -22,6 +23,7 @@
     core: { teams: 5, lift: 0.7 }, // two species that make a core: seen together in at least so many top teams, this much (log2) more often than by chance
     rounds: [{ games: 14, keep: 20 }, { games: 30, keep: 8 }, { games: 60, keep: 4 }, { games: 60, keep: 3 }], verify: [250, 400, 800],
     z: 2.39, zOpp: 2, opp: 8, drop: 3, maybeSe: 1.5, maybe: 3, minOpp: 80, minCase: 5, fall: 0.4, maxCrash: 0.05, build: { weak: 3, res: 1, role: 0.25, type: 0.15, used: 10, very: 20 }, syn: { w: 0.8, low: 0.5 }, mates: { seen: 3, show: 6 }, chunk: { fast: 25, smart: 10 },
+    tw: { cands: 12, rounds: [{ games: 60, keep: 7 }, { games: 90, keep: 3 }], shrink: 150, calc: 3 }, // «Ritocca i set»
     seeds: { looks: 300001, diag: 100001, select: 400001, verify: 500001 },
   };
 
@@ -498,22 +500,51 @@
     });
     return out;
   }
+  // play: versions [text] x opponents, `total` games per version split among the opponents, in small jobs -> [[outcomes per opponent] per version]
+  const player = (x, env, res) => async function playAll(texts, total, seed, ai, diag) {
+    const K = x.opps.length, n = perOpp(total, K), size = CFG.chunk[ai], jobs = [], at = [];
+    for (let from = 0; from < n; from += size) x.opps.forEach((o, k) => texts.forEach((t, v) => { jobs.push({ op: 'play', mine: t, opp: o.text, n: Math.min(size, n - from), seed: seed + from, ai, oppPick: o.pick || undefined, diag: !!diag, keep: !!(diag && ai === 'smart' && env.flows && v), from }); at.push([v, k]); }));
+    let done = 0;
+    const R = await env.run(jobs, j => { done += j.n; env.games && env.games(done); });
+    const out = texts.map(() => x.opps.map(() => [])), raw = texts.map(() => []), opp = texts.map(() => []);
+    R.forEach((r, i) => { const [v, k] = at[i]; out[v][k].push(...r.out); raw[v].push(r); opp[v].push(k); res.fallbacks += r.fallbacks; res.crashed += r.out.filter(q => q === null).length; });
+    res.played[ai] += n * K * texts.length;
+    return { out, raw, opp };
+  };
+
+  // The same six Pokemon with one set changed ("Ritocca i set"): which changes to try comes from the damage engine (tools/damage/tweaks.js), here they only play.
+  // x: { team:[text], opps:[{ name, text, pick }], list:[{ i (place in the team), text, gain (value of the thresholds) }], games, seed }; env as in search.
+  // -> { base:{ wr, n, by }, sel:[{ n, wr }] by item of list, tried:[{ k (item of list), ...verdict }], games, crashed, fallbacks, played }
+  // The games of the selection are too few to tell small changes apart: what the calculation says counts too (tw.calc points for each unit of gain, up to two)
+  async function tweak(x, env) {
+    const T = CFG.tw, K = x.opps.length, games = CFG.verify.includes(x.games) ? x.games : CFG.verify[0], seedOf = k => CFG.seeds[k] + (x.seed || 0), res = { mode: 'set', games, crashed: 0, fallbacks: 0, played: { fast: 0, smart: 0 }, sel: [], tried: [] };
+    if (!x.opps.length || K > CFG.maxOpp) throw new Error(x.opps.length ? 'Al massimo ' + CFG.maxOpp + ' team per volta.' : 'Scegli almeno un matchup.');
+    if (!x.list.length) return res;
+    const playAll = player(x, env, res), phase = (k, name, total) => env.phase && env.phase(k, name, total), base = x.team.join('\n\n'), textOf = q => swapAll(x.team, [[q.i, q.text]]);
+    let left = x.list.map((q, k) => ({ q, k, out: x.opps.map(() => []) })).sort((a, b) => b.q.gain - a.q.gain).slice(0, T.cands), seed = seedOf('select'); const zero = x.opps.map(() => []);
+    for (const rd of T.rounds) {
+      if (left.length <= rd.keep) continue; // nobody to leave out
+      phase(2, 'Provo i ritocchi', perOpp(rd.games, K) * K * (left.length + 1));
+      const r = await playAll([base].concat(left.map(c => textOf(c.q))), rd.games, seed, 'fast'); seed += perOpp(rd.games, K);
+      zero.forEach((o, k) => o.push(...r.out[0][k]));
+      left.forEach((c, v) => { c.out.forEach((o, k) => o.push(...r.out[v + 1][k])); const n = okOf([].concat(...c.out)).length; res.sel[c.k] = { n, wr: rate(c.out), base: rate(zero) }; c.s = (rate(c.out) - rate(zero)) * n / (n + T.shrink) + T.calc * Math.min(2, c.q.gain); });
+      // the last ones: of different Pokemon, as long as there are enough of them
+      const L = left.slice().sort((a, b) => b.s - a.s || a.k - b.k), last = rd === T.rounds[T.rounds.length - 1], one = L.filter((c, a) => !last || L.findIndex(q => q.q.i === c.q.i) === a);
+      left = one.concat(L.filter(c => !one.includes(c))).slice(0, rd.keep);
+    }
+    phase(3, 'Verifico ' + (left.length > 1 ? left.length + ' ritocchi' : 'il ritocco') + ' e il tuo team: ' + perOpp(games, K) + ' partite ciascuno' + (K > 1 ? ' contro ognuno dei ' + K + ' avversari' : ''), perOpp(games, K) * K * (left.length + 1));
+    const V = await playAll([base].concat(left.map(c => textOf(c.q))), games, seedOf('verify'), 'smart');
+    res.base = { wr: rate(V.out[0]), n: okOf([].concat(...V.out[0])).length, by: V.out[0].map(o => 100 * mean(okOf(o))) };
+    res.tried = left.map((c, v) => Object.assign({ k: c.k }, verdict(V.out[0], V.out[v + 1], CFG.z)));
+    return res;
+  }
+
   async function search(x, env) {
     const bad = check(x); if (bad) throw new Error(bad);
     const seedOf = k => CFG.seeds[k] + (x.seed || 0); // x.seed: new at every search; within one, every version plays the same games
     const K = x.opps.length, team = x.team.map(m => m.text), games = CFG.verify.includes(x.games) ? x.games : CFG.verify[0];
     const fill = team.length < 6, res = { mode: fill ? 'fill' : 'swap', games, crashed: 0, fallbacks: 0, played: { fast: 0, smart: 0 } };
-    // play: versions [text] x opponents, `total` games per version split among the opponents, in small jobs -> [[outcomes per opponent] per version]
-    async function playAll(texts, total, seed, ai, diag) {
-      const n = perOpp(total, K), size = CFG.chunk[ai], jobs = [], at = [];
-      for (let from = 0; from < n; from += size) x.opps.forEach((o, k) => texts.forEach((t, v) => { jobs.push({ op: 'play', mine: t, opp: o.text, n: Math.min(size, n - from), seed: seed + from, ai, oppPick: o.pick || undefined, diag: !!diag, keep: !!(diag && ai === 'smart' && env.flows && v), from }); at.push([v, k]); }));
-      let done = 0;
-      const R = await env.run(jobs, j => { done += j.n; env.games && env.games(done); });
-      const out = texts.map(() => x.opps.map(() => [])), raw = texts.map(() => []), opp = texts.map(() => []);
-      R.forEach((r, i) => { const [v, k] = at[i]; out[v][k].push(...r.out); raw[v].push(r); opp[v].push(k); res.fallbacks += r.fallbacks; res.crashed += r.out.filter(q => q === null).length; });
-      res.played[ai] += n * K * texts.length;
-      return { out, raw, opp };
-    }
+    const playAll = player(x, env, res);
     const phase = (k, name, total) => env.phase && env.phase(k, name, total || 0);
     // 1) plans and 2) a quick look at where the games are lost
     phase(1, 'Leggo i piani');
@@ -697,5 +728,5 @@
     };
   }
 
-  g.VGCAdvisor = { roleBy, threatsOf, helps, harms, bond, LINK, build, balance, worthOf, duelWin, queue, CFG, handle, search, teamwork, check, verdict, rate, perOpp, legal, obvious, shortList, coreWith, cores, compare, pickCands, pickPairs, goOn, swapAll, sumFall, sevOf, swapText };
+  g.VGCAdvisor = { roleBy, threatsOf, helps, harms, bond, LINK, build, balance, worthOf, duelWin, queue, CFG, handle, search, tweak, teamwork, check, verdict, rate, perOpp, legal, obvious, shortList, coreWith, cores, compare, pickCands, pickPairs, goOn, swapAll, sumFall, sevOf, swapText };
 })(typeof window !== 'undefined' ? window : globalThis);

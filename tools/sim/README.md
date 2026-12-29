@@ -937,6 +937,13 @@ team si allarga il margine di ogni matchup. La pagina lo scrive nel menu «Parti
   mostrati tendono quindi a essere gonfiati. L'unico cambio che toglieva il Pokémon guasto (Persian → Archaludon) scende da +10,8 a +4,8, dentro il margine. Sono team con un Pokémon
   guasto: su un team sano la conferma non è misurata.
 
+### «Ritocca i set» (29/12/2026)
+Seconda scelta di «Ottimizzazione Matchup»: i candidati vengono da `tools/damage/tweaks.js`, `VGCAdvisor.tweak` li gioca. Costanti in `CFG.tw`.
+- **Selezione** (Fast-Sim): team di adesso e al massimo 12 ritocchi, 60 partite per versione, poi 7 con altre 90. Classifica = guadagno in partita ristretto verso zero (`shrink`) + quanto dice il calcolo
+  (`calc` punti per unità, fino a due): 60-150 partite non distinguono differenze piccole. I 3 finalisti sono di Pokémon diversi, se ce ne sono abbastanza.
+- **Verifica** (Deep-Sim): 250, 400 o 800 partite per versione su seed mai usati, stesso `verdict` dei cambi di Pokémon.
+- **Limite**: un ritocco sposta poco e con 250 partite il margine è circa ±9-10 punti: molti ritocchi giusti restano «Incerto in partita», e la pagina li mostra lo stesso.
+
 ## Copertura delle meccaniche (18/12/2026)
 Due livelli. Il **motore** di Showdown applica tutte le regole di Champions: abilità, strumenti, Mega (una per partita),
 stati, meteo, campi, schermi, Tailwind, Trick Room, priorità. Su questo non c'è niente da modellare. L'**IA** invece decide
