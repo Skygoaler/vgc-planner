@@ -6,12 +6,14 @@
  *      oppPick (optional): the same for the opponent, 0-based in the order of opp. Missing = the AI chooses (also with prefer)
  *      prefer (optional, ignored with pick): starting plans against this team, [{lead:[i,j], must:[k..], mega:i|null, w:wins}] from my won replays,
  *      with src:'mu' and plan (want.plan of VGCAI.chooseTeam, or null) from the saved match-ups marked by the player; at most 3 of each;
- *      share (default 0.7): part of the games that follow them (game i when i % 10 < share*10), in turn by w; the rest is the AI's choice
+ *      share (default 0.8): part of the games that follow them (game i when i % 10 < share*10), in turn by w; the rest is the AI's choice
  *      result r.rp (with prefer): { plans:[{lead:[sp,sp], must:[sp..], mega:sp|null, w, src, g, won}], g, won (games with a plan), aiG, aiWon (the others) }
  *      orders (optional): { list, want } from the player's note (tools/sim/notes.js), followed by my side in every game. list: the orders of
  *      VGCAI.setOrders with refs [0 mine | 1 his, 0-based index in that team]; want: { lead:[0-2], must, out, late, mega } (0-based) or null, the part
  *      about the four: with it there is no prefer; a full pick wins over it. Result r.orders: [{ g: games in which the order came up, w: won,
  *      e: for a Mega, games in which it evolved; there g = games in which it could, the condition being met with it on the field }]
+ *      orders.share (optional, a plan learnt from another match-up): only that part of the games follows them, the same ones as share; the rest
+ *      is the AI's choice. Result r.led: { g, w } of the games that followed them
  *      ai 'smart' = the search AI of ai.js (looks ahead, about 8 times slower), 'fast' or missing = the quick heuristic AI
  * out: { type:'progress', key, done, n }   every 10 games
  *      { type:'result', key, r:{ n (games finished), asked, crashed (engine exceptions, left out), wins, ties, winRate, avgTurns, myLeads:{lead:{g,w}}, oppLeads:{lead:n},
@@ -41,12 +43,12 @@ function play(job) {
   const team = p => p ? 'team ' + p.map(k => k + 1).join(', ') : null;
   const oppFixed = team(oppPick);
   const fixed0 = pick || oppPick ? [team(pick), oppFixed] : null;
-  /* starting plans from my won replays and marked match-ups (only without a pick): game i follows one when i % 10 < share*10 (70%: same seed,
+  /* starting plans from my won replays and marked match-ups (only without a pick): game i follows one when i % 10 < share*10 (80%: same seed,
      same games), the two sources take turns, the plans of each in turn by their number of won replays; the other games are the AI's own choice */
   const ok = p => p && Array.isArray(p.lead) && p.lead.length === 2 && p.lead.concat(p.must || []).every(k => (k | 0) === k && k >= 0 && k < setsA.length);
   const srcOf = p => p.src === 'mu' ? 'mu' : 'rp', given = !pick && !(job.orders && job.orders.want) && Array.isArray(job.prefer) ? job.prefer.filter(ok) : [];
   const prefer = ['rp', 'mu'].flatMap(s => given.filter(p => srcOf(p) === s).slice(0, 3));
-  const share = Math.round(10 * Math.max(0, Math.min(1, job.share == null ? 0.7 : +job.share)));
+  const share = Math.round(10 * Math.max(0, Math.min(1, job.share == null ? 0.8 : +job.share)));
   const cycles = { rp: [], mu: [] };
   prefer.forEach((p, k) => { for (let w = Math.max(1, Math.min(5, p.w | 0)); w > 0; w--) cycles[srcOf(p)].push(k); });
   const turns = Object.values(cycles).filter(c => c.length);
@@ -58,18 +60,20 @@ function play(job) {
     return c[Math.floor(slot / turns.length) % c.length];
   };
   const note = notesOf(job.orders, setsA, setsB, pick), orders = note && note.list.length ? [note.list, null] : null;
-  const fixedFor = i => { if (note && note.want) return [note.want, oppFixed]; const k = planOf(i); return k < 0 ? fixed0 : [{ lead: prefer[k].lead, must: prefer[k].must || [], mega: prefer[k].mega, plan: prefer[k].plan || undefined }, oppFixed]; };
+  const led = i => !note || note.share == null || i % 10 < note.share, ordersFor = i => led(i) ? orders : null;
+  const fixedFor = i => { if (note && note.want) return !led(i) ? fixed0 : [note.want, oppFixed]; const k = planOf(i); return k < 0 ? fixed0 : [{ lead: prefer[k].lead, must: prefer[k].must || [], mega: prefer[k].mega, plan: prefer[k].plan || undefined }, oppFixed]; };
   const picks4 = [{}, {}];
   const r = { n: 0, asked: n, crashed: 0, wins: [0, 0], ties: 0, turns: 0, myLeads: {}, oppLeads: {}, oppBrought: {}, myBrought: {}, myPicks: [], oppPicks: [], pick, oppPick, fallbacks: 0, errors: [], flows: null,
-    rp: prefer.length ? { plans: PW, g: 0, won: 0, aiG: 0, aiWon: 0 } : null, orders: note ? note.list.map(() => ({ g: 0, w: 0 })) : null };
+    rp: prefer.length ? { plans: PW, g: 0, won: 0, aiG: 0, aiWon: 0 } : null, orders: note ? note.list.map(() => ({ g: 0, w: 0 })) : null, led: note && note.share != null ? { g: 0, w: 0 } : null };
   const games = [], G = { n: 0, w: 0, tag: [{}, {}], ev: {} };
   for (let i = 0; i < n; i++) {
     let g;
     /* a game the engine cannot finish (an exception inside Showdown) is left out and counted */
-    try { g = VGCSim.playOne(setsA, setsB, seed + i, names, 'flow', ai, fixedFor(i), orders); }
+    try { g = VGCSim.playOne(setsA, setsB, seed + i, names, 'flow', ai, fixedFor(i), ordersFor(i)); }
     catch (err) { r.crashed++; const m = 'motore: ' + String(err && err.message || err); if (r.errors.length < 5 && r.errors.indexOf(m) < 0) r.errors.push(m); continue; }
     r.n++;
     const won = g.winner === 0;
+    if (r.led && led(i)) { r.led.g++; if (won) r.led.w++; }
     if (g.orders) g.orders[0].forEach((t, k) => { if (t.length) { r.orders[k].g++; if (won) r.orders[k].w++; } });
     if (g.orders) note.list.forEach((o, k) => { if (o.t === 'mega' && g.flow.turns.some(T => g.orders[0][k].includes(T.n) && T.fx.some(x => x[0] === 0 && x[2] && (!o.who.length || o.who.some(q => isMon(x[2], q[1])))))) r.orders[k].e = (r.orders[k].e || 0) + 1; });
     if (r.rp) {
@@ -107,7 +111,7 @@ function play(job) {
   Object.assign(r, sumGames(G));
   [r.myPicks, r.oppPicks] = picks4.map(p => Object.keys(p).map(k => p[k]).sort((a, b) => b.g - a.g || b.w - a.w).slice(0, 30));
   r.plan = plansOf(setsA, setsB, [r.myPicks[0], r.oppPicks[0]]);
-  const show = i => VGCSim.playOne(setsA, setsB, seed + i, names, true, ai, fixedFor(i), orders);
+  const show = i => VGCSim.playOne(setsA, setsB, seed + i, names, true, ai, fixedFor(i), ordersFor(i));
   /* one more game with the usual four of both sides (not told to the foe); it does not count in the percentages */
   const want = [r.myPicks[0], r.oppPicks[0]].map((p, s) => {
     if ([pick, oppPick][s]) return [team(pick), oppFixed][s];
@@ -129,7 +133,7 @@ function notesOf(o, setsA, setsB, pick) {
   const cond = c => Array.isArray(c) ? c.map(cond) : c && Object.assign({}, c, c.who ? { who: c.who.map(ref) } : null, c.list ? { list: c.list.map(cond) } : null);
   const list = o.list.map(x => Object.assign({}, x, { who: (x.who || []).map(ref), foe: (x.foe || []).map(ref), out: (x.out || []).map(ref), when: cond(x.when), until: cond(x.until) }));
   const w = o.want, idx = l => (l || []).filter(k => k >= 0 && k < setsA.length);
-  return { list, want: w && !pick ? { lead: idx(w.lead), must: idx(w.must), out: idx(w.out), late: idx(w.late), mega: w.mega != null ? w.mega : undefined } : null };
+  return { list, share: o.share == null ? null : Math.round(10 * Math.max(0, Math.min(1, +o.share))), want: w && !pick ? { lead: idx(w.lead), must: idx(w.must), out: idx(w.out), late: idx(w.late), mega: w.mega != null ? w.mega : undefined } : null };
 }
 /* the species, among the four of a pick, that Mega Evolved in most of its games (undefined: none did) */
 function evolved(p) {

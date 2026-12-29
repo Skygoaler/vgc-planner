@@ -301,7 +301,7 @@ simile contro un avversario simile e passa al worker la loro scelta di partenza.
   La Mega conta come forma base. Ogni partita vinta conta, anche dentro un Bo3. Al massimo 3 strategie, la più vinta prima.
 - **Strategia**: i due lead (ordine dei primi ingressi, quindi anche lo slot), chi è entrato dopo (il back può mancare se
   non è mai entrato: i posti liberi li riempie l'IA), la Mega se nel replay ha megaevoluto.
-- **Peso** (scelta dell'utente: preferenza forte, non obbligo): la partita i segue una strategia se `i % 10 < 7` (70%),
+- **Peso** (scelta dell'utente: preferenza forte, non obbligo): la partita i segue una strategia se `i % 10 < 8` (80%; 70% fino al 29/12/2026),
   le strategie a turno secondo il numero di replay vinti (al massimo 5 a testa); le altre partite le sceglie l'IA. Stesso
   seed, stesso risultato. «Chi porti» pieno ha la precedenza e spegne le strategie dei replay.
 - **IA**: `chooseTeam(battle, side, rnd, want)` con `want = {lead, must, mega}` sceglie solo tra le scelte di 4 che
@@ -320,6 +320,16 @@ Kingambit in back; nessuna strategia contro i team dei replay persi o con solo 3
 Non è una modifica del gioco dell'IA (nessuna misura di forza da fare): cambia solo chi porta in alcune partite.
 Le mosse del primo turno dei replay non si usano: il riassunto salvato non ha il log.
 
+### Seed e piano imparato (dal 29/12/2026)
+- **Seed**: la pagina manda al worker un `seed` casuale per ogni matchup e ogni simulazione (`newSeed`); la partita i usa `seed + i`. Prima era sempre 1.
+  Script e prove continuano a passarlo fisso. `VGCAdvisor.search` somma `x.seed` ai suoi `CFG.seeds`: stesse partite per tutte le versioni, nuove a ogni ricerca.
+- **Piano imparato** (`noteLearn`, `noteSeed` in `index.html`): dal matchup segnato più somigliante (`muNear`) che ha una nota. La nota si rilegge nel **suo**
+  matchup, con le sue correzioni, poi `VGCNotes.adapt` la adatta: toglie i Pokémon assenti dagli elenchi, fa cadere gli ordini la cui condizione non può
+  avverarsi e tiene quelli con «se non c'è X». `VGCNotes.write` la riscrive in frasi e le rilegge per controllo: su 90 ordini delle prove, 89 tornano
+  identici, 1 con una correzione automatica, 0 persi. I 4 fissati di allora diventano le righe Lead e Back.
+- **Contro il meta** (`noteLearnJob`): `orders.share` 0,8, cioè le partite con `i % 10 < 8`; se il piano dice chi portare, i replay vinti non si usano. `r.led` conta
+  le partite col piano e le vittorie. Nel record salvato `note.sh`, `pg`, `pw`; «Risimula» tiene la quota, «Riapri nei matchup specifici» no (lì vale sempre).
+
 ### Strategia di partenza dai matchup salvati (dal 25/12/2026)
 Un matchup salvato con «Fai imparare l'IA» (`learn`) dà una strategia come i replay vinti, con in più il **piano partita**.
 
@@ -327,7 +337,7 @@ Un matchup salvato con «Fai imparare l'IA» (`learn`) dà una strategia come i 
   somigliante prima, poi l'ultimo segnato; le strategie uguali contano una volta.
 - **Cosa**: `item.four[0]` (i 4 della scheda, fissati o più portati, con la Mega più usata) e `item.plan[0].a`. Manca un lead:
   non si usa. Manca un back: lo riempie l'IA. Manca un Pokémon del piano, o il matchup è vecchio e non ha il piano: solo i 4.
-- **Turni** (`worker.js`): replay e matchup (`src: 'mu'`) si alternano nel 70% delle partite; con una sola fonte il giro è quello di prima.
+- **Turni** (`worker.js`): replay e matchup (`src: 'mu'`) si alternano nell'80% delle partite; con una sola fonte il giro è quello di prima.
 - **Piano** (`want.plan`, `takePlan` in `ai.js`): si cerca tra i piani di quei 4 contro l'avversario di adesso quello con lo stesso Pokémon
   che chiude, velocità, setup, meteo e Aurora Veil. Se c'è diventa il piano del lato (il Pokémon che chiude viene protetto, come quando
   il piano lo sceglie l'IA); se non c'è si legge dai 4 (`planOf`), come per i replay. Le mosse restano libere.

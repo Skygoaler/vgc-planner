@@ -42,19 +42,19 @@ function play(job) {
 }
 const RP = [{ lead: [0, 4], must: [3, 1], mega: 0, w: 2 }, { lead: [3, 4], must: [0], mega: 0, w: 1 }];
 const MU = [{ src: 'mu', lead: [2, 5], must: [0, 4], mega: 0, w: 1, plan: { p: 2, speed: 'tailwind', setter: 5, grow: -1, weather: '', wxSetter: -1, veil: -1 } }];
-test('won replays and saved match-ups take turns in 70% of the games', () => {
-  const r = play({ n: 100, prefer: RP.concat(MU), share: 0.7 }), g = s => r.rp.plans.filter(p => (p.src || 'rp') === s).reduce((t, p) => t + p.g, 0);
-  assert.deepEqual([g('rp'), g('mu'), r.rp.aiG], [35, 35, 30]);
+test('won replays and saved match-ups take turns in 80% of the games', () => {
+  const r = play({ n: 100, prefer: RP.concat(MU), share: 0.8 }), g = s => r.rp.plans.filter(p => (p.src || 'rp') === s).reduce((t, p) => t + p.g, 0);
+  assert.deepEqual([g('rp'), g('mu'), r.rp.aiG], [40, 40, 20]);
   assert.equal(r.fallbacks, 0); assert.equal(r.crashed, 0);
-  assert.deepEqual(play({ n: 100, prefer: RP.concat(MU), share: 0.7 }), r);
+  assert.deepEqual(play({ n: 100, prefer: RP.concat(MU), share: 0.8 }), r);
 });
 test('three replays do not push the match-ups out', () => {
-  const r = play({ n: 20, prefer: RP.concat(RP[0], MU), share: 0.7 });
-  assert.equal(r.rp.plans.length, 4); assert.equal(r.rp.plans[3].g, 7);
+  const r = play({ n: 20, prefer: RP.concat(RP[0], MU), share: 0.8 });
+  assert.equal(r.rp.plans.length, 4); assert.equal(r.rp.plans[3].g, 8);
 });
 
 /* muPrefer of index.html: which saved match-ups become starting plans */
-const page = fs.readFileSync(path.join(lib.ROOT, 'index.html'), 'utf8'), from = page.indexOf('  function muPrefer('), src = page.slice(from, page.indexOf('\n  function simJob(', from));
+const page = fs.readFileSync(path.join(lib.ROOT, 'index.html'), 'utf8'), from = page.indexOf('  function muNear('), src = page.slice(from, page.indexOf('\n  function simJob(', from));
 const baseId = id => id.replace(/mega$/, '');
 const ME = ['salamencemega', 'basculegion', 'primarina', 'kingambit', 'sneasler', 'archaludon'], FOE = ['sneasler', 'rillaboom', 'salamencemega', 'heatran', 'raichu', 'primarina'];
 const rec = o => Object.assign({ learn: 5, sig: JSON.stringify(ME.map(s => ({ s }))), fixed: null, item: { m: FOE, four: [{ lead: ['salamencemega', 'basculegion'], back: ['primarina', 'sneasler'], mega: [['salamencemega', 8]] }],
@@ -85,4 +85,13 @@ test('page: old or broken records, order, doubles', () => {
   const v = (lead, learn, m) => { const r = rec({ learn }); r.item.four[0].lead = lead; r.item.m = m || FOE; return r; };
   const l = pref([v(['primarina', 'basculegion'], 9, swap(FOE, [0], 'x')), v(['sneasler', 'basculegion'], 2), v(['kingambit', 'basculegion'], 3), v(['archaludon', 'basculegion'], 1)]);
   assert.deepEqual(l.map(p => p.lead[0]), [3, 4, 5]); // the most alike first, then the last marked; three at most
+});
+
+test('a learnt plan leads its share of the games, the AI the others', () => {
+  const mv = A[0].moves[0].toLowerCase().replace(/[^a-z0-9]/g, ''), orders = { list: [{ t: 'move', who: [[0, 0]], foe: [], out: [], move: mv, rep: true }], want: { lead: [0, 4], must: [3, 1], out: [], late: [], mega: null } };
+  const all = play({ n: 40, orders }), part = play({ n: 40, orders: Object.assign({ share: 0.8 }, orders) }), none = play({ n: 40 });
+  assert.equal(all.led, null); assert.equal(all.myPicks.reduce((t, p) => t + (p.lead.join() === [A[0].species, A[4].species].join() ? p.g : 0), 0), 40);
+  assert.equal(part.led.g, 32); assert.ok(part.led.w <= part.wins[0]); assert.ok(part.orders[0].g > 0 && part.orders[0].g <= 32);
+  assert.ok(part.myPicks.reduce((t, p) => t + (p.lead.join() === [A[0].species, A[4].species].join() ? p.g : 0), 0) >= 32);
+  assert.equal(part.fallbacks + all.fallbacks, 0); assert.equal(none.led, null);
 });

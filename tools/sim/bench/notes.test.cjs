@@ -218,3 +218,25 @@ test('and / or between conditions, a move after another, "non minacciato"', () =
   // Coil that left the team makes the order that waits for it fall
   const h = VGCNotes.parse('milotic coil poi hypnosis', C).orders[1]; assert.ok(VGCNotes.valid(h, C)); assert.ok(!VGCNotes.valid(h, Object.assign({}, C, { me: [Object.assign({}, M, { moves: ['hypnosis'] })].concat(C.me.slice(1)) })));
 });
+/* 29/12/2026, the user: "metti trick room se c'è Regieleki" must not hold against a team without Regieleki */
+test('a plan learnt from a similar match-up: rules on who is not there fall, they never become unconditional', () => {
+  S.regieleki = ['thunderbolt', 'protect', 'voltswitch', 'electroweb'];
+  const T2R = 'basculegion pelipper raichu sneasler whimsicott regieleki', from = ctx(T3, T2R);
+  const go = (t, a, b) => { const c = ctx(a, b), r = VGCNotes.parse(t, from); assert.deepEqual(r.rest, [], t); const A = VGCNotes.adapt(r.orders, c); A.orders.forEach(o => assert.ok(VGCNotes.valid(o, c))); return [A.orders.map(o => VGCNotes.say(o, c)), A.off.map(x => x.why)]; };
+  const no = 'Regieleki non è nel team avversario';
+  for (const t of ['farigiraf usa trick room se c\'è regieleki', 'farigiraf usa trick room quando cade regieleki', 'farigiraf usa trick room finché è vivo regieleki', 'attacca regieleki', 'conserva garchomp fino al ko di regieleki']) {
+    assert.deepEqual(go(t, T3, T2), [[], [no]], t);
+    const same = go(t, T3, T2R); assert.equal(same[0].length, 1, t); assert.deepEqual(same[1], []);
+  }
+  assert.deepEqual(go('lead whimsicott e farigiraf. farigiraf usa trick room se c\'è regieleki', T3, T2), [['Lead: Whimsicott + Farigiraf'], [no]]);
+  assert.deepEqual(go('charizard megaevolve quando cade il suo regieleki o il suo sneasler', T3, T2)[0], ['Charizard megaevolve, dopo il KO del suo Sneasler']);
+  assert.deepEqual(go('farigiraf usa trick room se non c\'è regieleki', T3, T2)[0], ['Farigiraf usa Trick Room, appena può']);
+  assert.deepEqual(go('farigiraf usa trick room al turno 1', 'charizard whimsicott sneasler incineroar tyranitar garchomp', T2), [[], ['Farigiraf non è nel tuo team']]);
+  // every case of the list, on every other pair of teams: only valid orders come out
+  for (const x of CASES) for (const [a, b] of [[T1, T2], [T3, T4], [T5, T6], [T3, T1]]) { const c = ctx(a, b), A = VGCNotes.adapt(VGCNotes.parse(x[0], ctx(x[1], x[2])).orders, c); A.orders.forEach(o => { assert.ok(VGCNotes.valid(o, c)); assert.ok(VGCNotes.say(o, c)); }); VGCNotes.job(A.orders, c); }
+});
+test('a plan written again reads back as the same orders', () => {
+  let n = 0, fix = 0;
+  for (const [t, a, b] of CASES) { const c = ctx(a, b), L = VGCNotes.parse(t, c).orders, W = VGCNotes.write(L, c); assert.deepEqual(W.lost, [], t); assert.equal(W.read.length, L.length); W.read.forEach(([r, o]) => { n++; if (!VGCNotes.same(r, o)) fix++; }); }
+  assert.ok(fix <= n * 0.05, fix + ' corrections on ' + n);
+});

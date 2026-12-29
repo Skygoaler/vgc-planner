@@ -10,6 +10,9 @@
  *   VGCNotes.say(order, ctx)   -> the order in Italian
  *   VGCNotes.fields(order, ctx) -> [{ k, label, v, opts: [[value, text]] }]   VGCNotes.set(order, k, value) -> the order changed
  *   VGCNotes.job(orders, ctx)  -> { list, want } for worker.js (ids -> indexes)
+ *   VGCNotes.adapt(orders, ctx) -> { orders, off: [{ o, why }] }: the orders of a plan written for another match-up, for the teams of ctx
+ *   VGCNotes.write(orders, ctx) -> { text, read: [[order as the text is read, order meant]], lost: [order] }: a text for these orders, checked by
+ *                                reading it again; the page keeps the differences as corrections
  * ctx: { me: [mon], foe: [mon], moves: { id: [name, category 'Ph'|'Sp'|'St'] }, names: { id: name of every species },
  *        immune(moveId, foe id, my id) -> bool (optional) }     mon: { id, name, moves: [ids], mega: bool }
  * Orders and conditions: the header of "the player's orders" in ai.js, with refs [0 mine | 1 his, id]; here also t 'lead', 'back', 'bring',
@@ -1246,5 +1249,51 @@
     return { list: l, want: w && !w.none ? { lead: at(w.lead), must: at(w.must), out: at(w.out), late: at(w.late), mega: w.mega ? at([w.mega])[0] : null } : null };
   }
 
-  g.VGCNotes = { parse, want, say, fields, set, valid, job, inBattle: o => BATTLE.includes(o.t) };
+  // A plan learnt from a similar match-up. What names a Pokemon that is not in these teams does not hold: an order never becomes unconditional
+  // because its condition cannot come true. A list keeps those that are here; "if X is not there" with X missing is true, and falls away.
+  function adapt(orders, ctx) {
+    const out = [], off = [], mon = r => (r[0] ? ctx.foe : ctx.me).find(p => p.id === r[1]), knows = (r, m) => !!mon(r) && mon(r).moves.includes(m);
+    for (const o0 of orders) {
+      const o = JSON.parse(JSON.stringify(o0)); let why = '';
+      const gone = r => { why = why || (ctx.names && ctx.names[r[1]] || r[1]) + (r[0] ? ' non è nel team avversario' : ' non è nel tuo team'); return false; };
+      const keep = l => l.filter(r => mon(r) || gone(r)), able = (l, m) => l.filter(r => knows(r, m) || (why = why || mon(r).name + ' non ha ' + (ctx.moves[m] ? ctx.moves[m][0] : m), false));
+      // -> true (holds anyway), false (can never hold) or the condition for these teams
+      const cond = (c, until) => {
+        if (Array.isArray(c)) { const l = c.map(x => cond(x, until)); if (l.includes(false)) return false; const k = l.filter(x => x !== true); return !k.length ? true : k.length > 1 ? k : k[0]; }
+        if (c.k === 'or') { const l = c.list.map(x => cond(x, until)); if (l.includes(true)) return true; const k = l.filter(Boolean); return !k.length ? false : k.length > 1 ? Object.assign({}, c, { list: k }) : k[0]; }
+        if (c.left) { if (keep(c.left).length < c.left.length) return false; const l = ctx.foe.filter(p => !c.left.some(r => r[1] === p.id)); return l.length ? Object.assign({}, c, { who: l.map(p => [1, p.id]) }) : false; }
+        if (!c.who || !c.who.length) return c;
+        let l = keep(c.who); if (c.k === 'used') l = able(l, c.move);
+        if (l.length === c.who.length) return c;
+        if (l.length && !(c.all && c.k !== 'ko')) return Object.assign({}, c, { who: l });
+        return !until && !!c.not && ['field', 'seen', 'mega'].includes(c.k);
+      };
+      let ok = true;
+      for (const k of ['who', 'foe', 'out']) if (o[k] && o[k].length) { o[k] = keep(o[k]); if (k === 'who' && (o.t === 'move' || o.t === 'avoid')) o.who = able(o.who, o.move); if (k === 'who' && o.t === 'mega') o.who = o.who.filter(r => mon(r).mega || (why = why || mon(r).name + ' non ha la Megapietra', false)); if (!o[k].length) ok = false; }
+      if (o.one && o.who.length < 2) delete o.one;
+      for (const k of ['when', 'until']) if (ok && o[k]) { const c = cond(o[k], k === 'until'); if (c === false) ok = false; else if (c === true) delete o[k]; else o[k] = c; }
+      if (ok && valid(o, ctx)) out.push(o); else off.push({ o: o0, why: why || 'non vale con questi team' });
+    }
+    return { orders: out, off };
+  }
+
+  const bare = o => { const x = Object.assign({}, o); for (const k of ['src', 'warn', 'skip']) delete x[k]; return JSON.stringify(Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => [k, x[k]])); };
+  function write(orders, ctx) {
+    const lines = [], kept = [], lost = [], up = t => t.charAt(0).toUpperCase() + t.slice(1), clean = r => !r.rest.length;
+    for (const o of orders) {
+      const t = say(o, ctx), plainer = Object.assign({}, o); delete plainer.when; delete plainer.until;
+      const main = say(plainer, ctx).replace(/, (?:appena può|quando è in campo|quando sono in campo|al primo cambio utile)$/, ''), when = o.when ? sayCond(o.when, ctx) : '', C = [t, t.replace(/, (?=al turno|dal turno|fino al turno)/, ' '), t.replace(/, quando (è|sono) in campo$/, '')];
+      if (when && !o.until) C.push(up(when) + ' ' + main.charAt(0).toLowerCase() + main.slice(1), up(when) + ', ' + main, main + ' ' + when);
+      if (o.rep) C.push(...C.map(x => x.replace(/, ogni volta che può/, '').replace(' usa ', ' usa sempre ')));
+      if (o.t === 'mega' && o.how === 'never' && !(o.who || []).length) C.push('Non megaevolvere mai');
+      C.push(main, main.replace(/, ogni volta che può/, ''));
+      const R = C.map(x => ({ x, r: parse(x + '.', ctx) })).filter(q => clean(q.r) && q.r.orders.length === 1 && q.r.orders[0].t === o.t), best = R.find(q => bare(q.r.orders[0]) === bare(o)) || R.find(q => say(q.r.orders[0], ctx) === t) || R[0];
+      const all = best && parse(lines.concat(best.x + '.').join('\n'), ctx);
+      if (all && clean(all) && all.orders.length === lines.length + 1 && all.orders[lines.length].t === o.t) { lines.push(best.x + '.'); kept.push(o); } else lost.push(o);
+    }
+    const text = lines.join('\n');
+    return { text, read: parse(text, ctx).orders.map((r, i) => [r, kept[i]]), lost };
+  }
+
+  g.VGCNotes = { parse, want, say, fields, set, valid, job, adapt, write, same: (a, b) => bare(a) === bare(b), inBattle: o => BATTLE.includes(o.t) };
 })(typeof window !== 'undefined' ? window : typeof self !== 'undefined' ? self : globalThis);

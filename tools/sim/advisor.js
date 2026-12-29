@@ -500,6 +500,7 @@
   }
   async function search(x, env) {
     const bad = check(x); if (bad) throw new Error(bad);
+    const seedOf = k => CFG.seeds[k] + (x.seed || 0); // x.seed: new at every search; within one, every version plays the same games
     const K = x.opps.length, team = x.team.map(m => m.text), games = CFG.verify.includes(x.games) ? x.games : CFG.verify[0];
     const fill = team.length < 6, res = { mode: fill ? 'fill' : 'swap', games, crashed: 0, fallbacks: 0, played: { fast: 0, smart: 0 } };
     // play: versions [text] x opponents, `total` games per version split among the opponents, in small jobs -> [[outcomes per opponent] per version]
@@ -518,7 +519,7 @@
     phase(1, 'Leggo i piani');
     const read = await env.run(x.opps.map(o => ({ op: 'read', mine: team.join('\n\n'), opp: o.text })));
     phase(2, 'Cerco dove perdi', perOpp(CFG.diag, K) * K);
-    const diag = await playAll([team.join('\n\n')], CFG.diag, CFG.seeds.diag, 'fast', true), fall = sumFall(diag.raw[0]).top;
+    const diag = await playAll([team.join('\n\n')], CFG.diag, seedOf('diag'), 'fast', true), fall = sumFall(diag.raw[0]).top;
     res.reads = read; res.diag = { rate: rate(diag.out[0]), by: diag.out[0].map(o => 100 * mean(okOf(o))), fall };
     // 3) candidates
     phase(3, 'Scelgo i cambi da provare');
@@ -528,7 +529,7 @@
     if (!fill) {
       // who can leave: the games tell, playing the team without each one (the plans chose almost the opposite; README, "Chi esce")
       phase(3, 'Cerco chi si può cambiare', perOpp(CFG.without, K) * K * open.length);
-      const less = await playAll(open.map(i => team.filter((_, k) => k !== i).join('\n\n')), CFG.without, CFG.seeds.diag, 'fast');
+      const less = await playAll(open.map(i => team.filter((_, k) => k !== i).join('\n\n')), CFG.without, seedOf('diag'), 'fast');
       phase(3, 'Scelgo i cambi da provare');
       res.without = open.map((i, a) => ({ id: x.team[i].id, wr: rate(less.out[a]) }));
       outs = open.map((i, a) => ({ i, wr: res.without[a].wr })).sort((a, b) => b.wr - a.wr || a.i - b.i).slice(0, CFG.outs).map(q => q.i);
@@ -623,7 +624,7 @@
       const parts = L.flatMap(t => t.more ? [t, t.more] : [t]), old = [...new Set(parts.map(t => t.out).filter(Boolean))];
       parts.forEach(t => { jobs.push({ op: 'duels', set: t.set.text, opps: x.opps.map(o => o.text) }); put.push(r => { t.duels = r; }); }); L.forEach(t => { t.role = []; });
       old.forEach(id => { jobs.push({ op: 'duels', set: x.team.find(m => m.id === id).text, opps: x.opps.map(o => o.text) }); put.push(r => { parts.forEach(t => { if (t.out === id) t.old = r; }); }); });
-      L.forEach((t, v) => x.opps.forEach((o, k) => { jobs.push({ op: 'role', mine: textOf(t), opp: o.text, oppPick: o.pick || undefined, neu: neuOf(t), tops: tops && tops[v][k], n: CFG.looks, seed: CFG.seeds.looks }); put.push(r => { t.role[k] = r; }); }));
+      L.forEach((t, v) => x.opps.forEach((o, k) => { jobs.push({ op: 'role', mine: textOf(t), opp: o.text, oppPick: o.pick || undefined, neu: neuOf(t), tops: tops && tops[v][k], n: CFG.looks, seed: seedOf('looks') }); put.push(r => { t.role[k] = r; }); }));
       (await env.run(jobs)).forEach((r, i) => put[i](r));
       // the balance of each change, with the answers to the meta
       const where = q => pool.findIndex(m => m.text === q.set.text), fresh = [...new Set(parts.map(where))].filter(k => k >= 0 && !TR[k].win);
@@ -634,7 +635,7 @@
     if (env.estimate) { await cards(few); const on = few.filter(t => t.role.some(r => r && r.got >= CFG.bench * r.n)); const F = on.length ? on : few; res.first = F.filter(t => !t.more).slice(0, CFG.first).concat(F.filter(t => t.more).slice(0, CFG.first)); env.estimate(Object.assign({}, res)); }
     if (x.estimateOnly || !cands.length) { res.tips = []; return res; }
     // 4) selection with Fast-Sim, always on new games
-    let left = cands.map(p => ({ p, text: swapAll(team, chOf(p)), out: x.opps.map(() => []) })), seed = CFG.seeds.select;
+    let left = cands.map(p => ({ p, text: swapAll(team, chOf(p)), out: x.opps.map(() => []) })), seed = seedOf('select');
     for (const rd of CFG.rounds) {
       if (left.length <= rd.keep && rd !== CFG.rounds[CFG.rounds.length - 1]) continue;
       phase(4, 'Seleziono i cambi', perOpp(rd.games, K) * K * left.length);
@@ -652,7 +653,7 @@
     // 5) check with Deep-Sim on seeds never used: only these numbers are shown
     const now = base0 ? swapAll(team, [[null, base0.text]].concat(base1 ? [[null, base1.text]] : [])) : team.join('\n\n');
     phase(5, 'Provo ' + (left.length > 1 ? left.length + ' cambi' : 'il cambio') + (fill ? ' e il confronto' : ' e il tuo team') + ': ' + perOpp(games, K) + ' partite ciascuno' + (K > 1 ? ' contro ognuno dei ' + K + ' avversari' : ''), perOpp(games, K) * K * (left.length + 1));
-    const V = await playAll([now].concat(left.map(c => c.text)), games, CFG.seeds.verify, 'smart', true);
+    const V = await playAll([now].concat(left.map(c => c.text)), games, seedOf('verify'), 'smart', true);
     res.base = { wr: rate(V.out[0]), n: [].concat(...V.out[0]).filter(q => q !== null).length, by: V.out[0].map(o => 100 * mean(okOf(o))) };
     res.fall = sumFall(V.raw[0]).top;
     res.tried = left.map((c, i) => Object.assign(tell(c.p), verdict(V.out[0], V.out[i + 1], CFG.z)));
@@ -674,7 +675,7 @@
       shown.forEach(t => { const v = res.tried.indexOf(t); t.flows = x.opps.map(() => null); x.opps.forEach((o, k) => {
         const r = t.role[k]; if (!r || r.got < CFG.bench * r.n) return;
         const games = [].concat(...V.raw[v + 1].filter((_, i) => V.opp[v + 1][i] === k).map(q => q.games));
-        jobs.push({ op: 'show', mine: textOf(t), opp: o.text, oppPick: o.pick || undefined, neu: neuOf(t), tops: fours[v + 1][k], games, seed: CFG.seeds.verify }); put.push(f => { t.flows[k] = f; });
+        jobs.push({ op: 'show', mine: textOf(t), opp: o.text, oppPick: o.pick || undefined, neu: neuOf(t), tops: fours[v + 1][k], games, seed: seedOf('verify') }); put.push(f => { t.flows[k] = f; });
       }); });
       (await env.run(jobs)).forEach((f, i) => put[i](f));
     }
