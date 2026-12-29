@@ -669,7 +669,7 @@ header.mt-head p{margin-inline:auto}
 /* punti statistica: cursore 0-32 per statistica; la riga si colora con il bonus (+) o il malus (−) della natura */
 .spo-who{display:flex;flex-wrap:wrap;gap:8px}.spo-who button{width:56px;height:56px;padding:2px;border:1px solid var(--line);border-radius:4px;background:var(--slot);cursor:pointer}.spo-who button:hover,.spo-who button[aria-pressed="true"]{border-color:var(--accent)}.spo-who button[aria-pressed="true"]{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}.spo-who button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.spo-who .sp{width:100%;height:100%}
 #spo-body{display:flex;flex-direction:column;gap:16px}#spo-body:empty{display:none}
-.spo-top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;justify-content:space-between}.spo-top .fld{flex:0 1 240px}.spo-me b{display:block;font-size:17px}.spo-me small,.spo-gh small,.spo-rh small{color:var(--ink2);font-size:13px}
+.spo-now{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;text-align:left;width:100%}.spo-pic{flex:none;width:96px;height:96px;padding:4px;border:1px solid var(--line);border-radius:4px;background:var(--slot)}.spo-pic img{display:block;width:100%;height:100%;object-fit:contain}.spo-me{flex:1 1 150px}.spo-now .w-stw{flex:1 1 300px}.spo-nat{width:100%}.spo-now:empty,.spo-nat:empty,.spo-who:empty{display:none}.spo-me b{display:block;font-size:17px}.spo-me small,.spo-gh small,.spo-rh small{color:var(--ink2);font-size:13px}
 .spo-g{display:flex;flex-direction:column;gap:8px}.spo-gh{display:flex;align-items:center;justify-content:space-between;gap:12px}.spo-gh h3,.spo-rh h3{margin:0;font:600 18px/1.2 var(--f-display)}.spo-g .mu-list:empty{display:none}.spo-g .sq-add{min-height:48px}.spo-g .sq-add .plus{font-size:26px}
 .spo-sp{border:0;margin:0;padding:0;min-width:0;display:flex;flex-direction:column;gap:8px;align-items:flex-start}.spo-sp legend{padding:0;margin-bottom:4px;font-size:13px;font-weight:600;color:var(--ink2)}.spo-sp .calc-note{margin:0}.spo-six{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;width:100%}
 .spo-ck{display:flex;flex-wrap:wrap;gap:8px}.spo-ck .btn{min-height:40px;font-size:13px;font-weight:500}.spo-ck .btn[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft);font-weight:600}
@@ -911,10 +911,13 @@ h1,h2,h3{font-style:italic}
     <p>Ogni boost lo scrivi tu, anche quello di Seed e Intimidate. Life Orb, Assault Vest, bacche e abilità contano da sole.</p>
     <p>L’avversario parte dal set più giocato: correggilo come vuoi. Il danno ha 16 roll: uno vale il 6,25%.</p>
     <p>La precisione delle mosse non conta, i brutti colpi solo se li segni.</p>
-  </div></details></div>
+  </div></details>
+    <div class="spo-who" id="spo-who" role="group" aria-label="Pokémon da ottimizzare"></div><div class="spo-now" id="spo-now"></div><div class="spo-nat" id="spo-nat"></div></div>
   <div id="spo-body"></div>
 </section>
 
+<section class="card opt" id="foe" aria-label="Team da battere"></section>
+<section class="card opt" id="twk" aria-label="Ritocca i set"></section>
 <section class="card opt" id="opt" aria-label="Ottimizzazione Matchup"></section>
 </div>
 
@@ -1188,6 +1191,18 @@ header.mt-head{align-items:flex-start;text-align:left;padding-top:0}
 @media (min-width:1100px){.w-cols{grid-template-columns:repeat(2,minmax(0,1fr))}.w-cols .w-r{grid-template-columns:minmax(0,1fr) auto auto 26px}.w-cols .w-r .mini{grid-column:2;grid-row:1}.w-cols .w-r .rate{grid-column:3;grid-row:1}.w-cols .w-plus{grid-column:4;grid-row:1}}
 
 @media (min-width:1100px){.card details.info{margin-inline:0;max-width:none}.card details.info>div{max-width:90ch}}
+/* «Ottimizza spread»: Pokémon scelto, statistiche e natura stanno nell'intestazione */
+@media (min-width:1100px){
+#spo .card-head{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:12px 28px;align-items:center}
+#spo .card-head>.info{justify-self:end}#spo .card-head>.info[open]{grid-area:4/1/5/-1;justify-self:stretch}
+#spo .spo-who{grid-area:2/1}#spo .spo-nat{grid-area:2/2}#spo .spo-now{grid-area:3/1/4/-1}.spo-pic{width:120px;height:120px}.spo-now .spo-me{flex:0 1 190px}.spo-now .w-stw{flex:0 1 480px}
+}
+@media (min-width:1800px){
+#spo .card-head{grid-template-columns:minmax(0,370px) minmax(0,1fr) 200px;grid-template-rows:auto auto}
+#spo .card-head>div:first-child{grid-area:1/1}#spo .card-head>.info{grid-area:1/3}#spo .spo-who{grid-area:2/1;flex-wrap:nowrap}#spo .spo-now{grid-area:1/2/3/3;flex-wrap:nowrap;width:auto}#spo .spo-nat{grid-area:2/3}
+#spo .card-head>.info[open]{grid-area:3/1/4/-1}
+}
+#foe h2{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px}@media (min-width:1100px){#foe h2{justify-content:flex-start}}#foe h2 small{font:600 13px/1 var(--f-body);color:var(--ink2)}
 </style>
 </div><!-- /.wrap -->
 
@@ -2776,7 +2791,7 @@ var READY=Promise.all([
   /* --- comandi della linguetta «Simulazione»: chi sono gli avversari (SM.mode) e quante partite per ognuno (SM.n) --- */
   function simSaveOpt(){try{localStorage.setItem('vgc-sim',JSON.stringify(SM))}catch(e){}}
   function simClamp(v){v=Math.round(+v);return Math.max(SMIN,Math.min(SMAX[SM.mode],v||SDEF[SM.mode]))}
-  function busyTxt(){var x=simBusy();return x?(x===OPT.run?'È in corso «Ottimizza» per «':'È in corso la simulazione di «')+x.name+'»: quando finisce potrai avviarne un’altra.':''}
+  function busyTxt(){var x=simBusy();return x?(x===OPT.run?'È in corso '+(x.c.tw?'«Ritocca i set»':'«Ottimizzazione Matchup»')+' per «':'È in corso la simulazione di «')+x.name+'»: quando finisce potrai avviarne un’altra.':''}
   function simUi(){
     askHide();
     var spec=SM.mode==='spec',own=!!(sim||one.run),busy=!!simBusy(),inp=$('sim-n'),b=$('recalc');
@@ -3779,8 +3794,8 @@ var READY=Promise.all([
 
   /* --- «Ottimizzazione Matchup», nella linguetta «Ottimizzazione» sotto «Ottimizza spread»: quale cambio di Pokémon aiuta contro i team scelti (al massimo 5), tra i matchup salvati e gli ultimi risultati di «Top 20» e «Tutti i team del meta». Parte solo dal pulsante.
      Metodo e limiti: tools/sim/README.md, «Ottimizza»; il percorso è VGCAdvisor.search (tools/sim/advisor.js), qui ci sono scelta, worker e schede.
-     OPT.sel / lock / res: per team; res = {sig, at, games, opps:[{name, ids}], me:[id], r (risultato di search)}, l'ultima ricerca resta in localStorage (non entra nel backup) */
-  var OPT={sel:{},lock:{},res:{},n:250,run:null,msg:''},OPT_KEY='vgc-advice-v1',OPT_V=3;
+     I team scelti stanno in FOE. OPT.lock / res: per team; res = {sig, at, games, opps:[{name, ids}], me:[id], r (risultato di search)}, l'ultima ricerca resta in localStorage (non entra nel backup) */
+  var OPT={lock:{},res:{},n:250,run:null},OPT_KEY='vgc-advice-v1',OPT_V=3;
   /* ultimi risultati di «Top 20» e «Tutti» per team, solo ciò che serve per scegliere: MR[tid][mode] = {at, sig, meta, n, list:[[chiave del team, % vittorie, partite, 1 se Deep-Sim]]}.
      In localStorage, gli ultimi 5 team; non entra nel backup. Gli avversari si ritrovano dalla chiave nel meta di adesso */
   var MR={},MR_KEY='vgc-meta-sim',MRC=new WeakMap(); /* MRC: righe già pronte di mrRecs */
@@ -3807,7 +3822,9 @@ var READY=Promise.all([
   /* il simulatore è occupato da una simulazione o da una ricerca */
   function simBusy(){return sim||one.run||OPT.run}
   function optCan(rec){return rec.tid===teams[active].id&&!!muOppOf(rec)}
-  function optSel(){return OPT.sel[teams[active].id]||(OPT.sel[teams[active].id]={})}
+  /* FOE: i team da battere, scelti una volta sola per «Ritocca i set» (OCX.set) e «Ottimizzazione Matchup» (OCX.mon). sel: per team; msg: l'avviso del riquadro. Le due sezioni hanno ognuna il suo messaggio */
+  var FOE={sel:{},msg:''},OCX={mon:{id:'opt',msg:''},set:{id:'twk',msg:'',tw:true}};
+  function optSel(){return FOE.sel[teams[active].id]||(FOE.sel[teams[active].id]={})}
   /* il testo del team avversario: con tutto il meta sono centinaia, si tiene finché non cambiano le spread */
   var OSIG=new WeakMap();
   function optSig(rec){var t=muOppOf(rec).e.t,c=OSIG.get(t);if(!c||c.S!==SETS){c={S:SETS,s:simOpp(t).text};OSIG.set(t,c)}return c.s}
@@ -3816,17 +3833,17 @@ var READY=Promise.all([
   /* scelta dei team da battere: da dove (salvati, Top 20, tutto il meta), filtro, una tessera per avversario */
   function optMark(recs,on){
     var s=optSel();recs.forEach(function(r){if(on)s[r.id]=1;else optAll(r.tid).forEach(function(q){if(s[q.id]&&optCan(q)&&optSig(q)===optSig(r)&&String(q.ofixed||'')===String(r.ofixed||''))delete s[q.id]})});
-    OPT.msg='';if(on&&optList().length>VGCA.maxOpp){recs.forEach(function(r){delete s[r.id]});OPT.msg='Al massimo '+VGCA.maxOpp+' team per volta: togline uno.'}
-    drawOpt();var f=[].filter.call($('opt').querySelectorAll('.opt-foe'),function(b){return b.dataset.k===optKeyOf(recs[0])})[0];if(f&&recs.length<2)f.focus({preventScroll:true});
+    FOE.msg=OCX.mon.msg=OCX.set.msg='';if(on&&optList().length>VGCA.maxOpp){recs.forEach(function(r){delete s[r.id]});FOE.msg='Al massimo '+VGCA.maxOpp+' team per volta: togline uno.'}
+    drawOpt();var f=[].filter.call($('foe').querySelectorAll('.opt-foe'),function(b){return b.dataset.k===optKeyOf(recs[0])})[0];if(f&&recs.length<2)f.focus({preventScroll:true});
   }
   function optKeyOf(r){return optSig(r)+'|'+(r.ofixed||'')}
   var OSRC=[['mu','Salvati'],['top','Top 20'],['all','Tutto il meta']];
   function optPicker(tid){
     var w=el('div','opt-pick'),key=optKeyOf,on={},sel=optList(),by={mu:muOf(tid).filter(optCan),top:mrRecs(tid,'top'),all:mrRecs(tid,'all')};sel.forEach(function(r){on[key(r)]=1});
-    if(OPT.view!==tid){OPT.view=tid;OPT.src=null;OPT.more=0;OPT.q=''}
-    var src=OPT.src||(OSRC.filter(function(x){return by[x[0]].length})[0]||OSRC[0])[0],seen={},L=[],G={};
+    if(FOE.view!==tid){FOE.view=tid;FOE.src=null;FOE.more=0;FOE.q=''}
+    var src=FOE.src||(OSRC.filter(function(x){return by[x[0]].length})[0]||OSRC[0])[0],seen={},L=[],G={};
     var sg=el('div','seg opt-src');sg.setAttribute('role','group');sg.setAttribute('aria-label','Da dove scegliere i team');
-    OSRC.forEach(function(x){var b=el('button','',x[1]+(by[x[0]].length&&x[0]!=='top'?' ('+by[x[0]].length+')':''));b.type='button';b.setAttribute('aria-pressed',String(src===x[0]));b.onclick=function(){OPT.src=x[0];OPT.more=0;OPT.q='';drawOpt()};sg.appendChild(b)});w.appendChild(sg);
+    OSRC.forEach(function(x){var b=el('button','',x[1]+(by[x[0]].length&&x[0]!=='top'?' ('+by[x[0]].length+')':''));b.type='button';b.setAttribute('aria-pressed',String(src===x[0]));b.onclick=function(){FOE.src=x[0];FOE.more=0;FOE.q='';drawOpt()};sg.appendChild(b)});w.appendChild(sg);
     /* i scelti restano in vista anche cambiando elenco */
     if(sel.length){var ch=el('div','one-chips');sel.forEach(function(r){var n=r.item.name.split(' · ').pop(),b=el('button');b.type='button';b.disabled=!!OPT.run;b.setAttribute('aria-label','Togli '+r.item.name);b.append(sprById(r.item.m.filter(isMegaId)[0]||r.item.m[0],''),document.createTextNode(n),el('b','','×'));b.onclick=function(){optMark([r],false)};ch.appendChild(b)});w.appendChild(ch)}
     by[src].forEach(function(r){var k=key(r);if(!seen[k]){seen[k]=1;L.push(r)}if(r.g)(G[r.g.id]=G[r.g.id]||[]).push(r)});
@@ -3842,18 +3859,18 @@ var READY=Promise.all([
     }
     var gr=el('div','opt-gs'),gs=Object.keys(G).map(function(k){return G[k]}).filter(function(g){return g.length>1&&g.length<=VGCA.maxOpp&&g.length<L.length}).slice(0,4).map(function(g){return [groupName(g),g]});
     if(!played)gs=[];else if(src!=='mu'&&L.length>VGCA.maxOpp)gs=[['I '+VGCA.maxOpp+' più difficili',L.slice(0,VGCA.maxOpp)]];
-    gs.forEach(function(x){var g=x[1],full=g.every(function(r){return on[key(r)]}),b=el('button','opt-g',x[0]);b.type='button';b.disabled=!!OPT.run;b.setAttribute('aria-pressed',String(full));b.onclick=function(){if(!full)OPT.sel[tid]={};optMark(g,!full)};gr.appendChild(b)});
-    if(L.length>12){var q=el('input','opt-q');q.type='search';q.placeholder='Cerca Pokémon, archetipo o giocatore';q.setAttribute('aria-label',q.placeholder);q.value=OPT.q;q.oninput=function(){OPT.q=q.value;OPT.more=0;grid()};gr.appendChild(q)}
+    gs.forEach(function(x){var g=x[1],full=g.every(function(r){return on[key(r)]}),b=el('button','opt-g',x[0]);b.type='button';b.disabled=!!OPT.run;b.setAttribute('aria-pressed',String(full));b.onclick=function(){if(!full)FOE.sel[tid]={};optMark(g,!full)};gr.appendChild(b)});
+    if(L.length>12){var q=el('input','opt-q');q.type='search';q.placeholder='Cerca Pokémon, archetipo o giocatore';q.setAttribute('aria-label',q.placeholder);q.value=FOE.q;q.oninput=function(){FOE.q=q.value;FOE.more=0;grid()};gr.appendChild(q)}
     if(gr.childNodes.length)w.appendChild(gr);
     var g=el('div','opt-foes'),ft=el('div');w.append(g,ft);
     /* i primi 6, più quelli scelti; gli altri 12 per volta */
     function grid(){
-      var q=OPT.q.trim().toLowerCase(),F=q?L.filter(function(r){return (r.item.name+' '+r.item.m.map(nameOf).join(' ')).toLowerCase().indexOf(q)>-1}):L,vis=F.filter(function(r,i){return i<(innerWidth>1499?10:6)+12*OPT.more||on[key(r)]});g.textContent=ft.textContent='';
+      var q=FOE.q.trim().toLowerCase(),F=q?L.filter(function(r){return (r.item.name+' '+r.item.m.map(nameOf).join(' ')).toLowerCase().indexOf(q)>-1}):L,vis=F.filter(function(r,i){return i<(innerWidth>1499?10:6)+12*FOE.more||on[key(r)]});g.textContent=ft.textContent='';
       vis.forEach(function(r){var k=key(r),b=el('button','opt-foe'),t=el('span','opt-ft'),six=el('span','mini'),nm=r.item.name.split(' · '),who=nm.pop();b.type='button';b.dataset.k=k;b.disabled=!!OPT.run;b.setAttribute('aria-pressed',String(!!on[k]));b.setAttribute('aria-label',r.item.name+(r.item.wr==null?'':': vinci il '+Math.round(r.item.wr)+'%'));
         t.append(el('b','',who),el('small','',nm.join(' · ')+(r.ofixed?' · suoi 4 fissati':'')));r.item.m.forEach(function(id){six.appendChild(sprById(id,''))});
         b.append(t,r.item.wr==null?'':el('span','rate r'+r.item.rate,Math.round(r.item.wr)+'%'),six);b.onclick=function(){optMark([r],!on[k])};g.appendChild(b)});
       if(!F.length)ft.appendChild(el('p','calc-note','Nessun team con questo filtro.'));
-      if(vis.length<F.length){var m=el('button','btn','Altri '+Math.min(12,F.length-vis.length)+' di '+(F.length-vis.length));m.type='button';m.onclick=function(){OPT.more++;grid()};ft.appendChild(m)}
+      if(vis.length<F.length){var m=el('button','btn','Altri '+Math.min(12,F.length-vis.length)+' di '+(F.length-vis.length));m.type='button';m.onclick=function(){FOE.more++;grid()};ft.appendChild(m)}
     }
     grid();return w;
   }
@@ -3902,9 +3919,9 @@ var READY=Promise.all([
     return {pool:out,teams:mt};
   }
   /* ciò che serve prima di ogni ricerca, o null col motivo a schermo */
-  function optReady(){
-    var tid=teams[active].id,recs=optList();OPT.msg='';
-    function stop(t){OPT.msg=t;drawOpt();return null}
+  function optReady(c){
+    var tid=teams[active].id,recs=optList();FOE.msg=c.msg='';
+    function stop(t){c.msg=t;drawOpt();return null}
     if(simBusy())return stop(busyTxt());
     if(!META||!D)return stop('Dati del meta non disponibili: ricarica la pagina.');
     var sv=savedTeam(tid);if(!sv||JSON.stringify(sv.sets)!==JSON.stringify(team))return stop('Salva prima il team.');
@@ -3912,8 +3929,8 @@ var READY=Promise.all([
     return {tid:tid,recs:recs,sets:sv.sets,me:me};
   }
   function optStart(){
-    var q=optReady();if(!q)return;var tid=q.tid,recs=q.recs,sv={sets:q.sets},me=q.me;
-    var run=OPT.run={tid:tid,name:tname||'Il mio team',w:[],k:0,phase:'Preparo la ricerca',tot:0,done:0},lock=OPT.lock[tid]||{};
+    var q=optReady(OCX.mon);if(!q)return;var tid=q.tid,recs=q.recs,sv={sets:q.sets},me=q.me;
+    var run=OPT.run={c:OCX.mon,tid:tid,name:tname||'Il mio team',w:[],k:0,phase:'Preparo la ricerca',tot:0,done:0},lock=OPT.lock[tid]||{};
     drawSaved();drawThreats();
     Promise.all([loadSets(),advLoad()]).then(function(){
       if(OPT.run!==run)return;
@@ -4023,7 +4040,7 @@ var READY=Promise.all([
     });
   }
   /* fine, errore o «Ferma»: le stime già mostrate restano, segnate come non verificate */
-  function optEnd(msg){var run=OPT.run;OPT.run=null;run.w.concat(run.dw||[]).forEach(function(w){w.terminate()});OPT.msg=msg||'';optKeep();twKeep();drawSaved();drawThreats()}
+  function optEnd(msg){var run=OPT.run;OPT.run=null;run.w.concat(run.dw||[]).forEach(function(w){w.terminate()});run.c.msg=msg||'';optKeep();twKeep();drawSaved();drawThreats()}
   function optProg(){
     var run=OPT.run,b=$('opt-bar'),t=$('opt-txt');if(!run||!b)return;
     b.style.width=(run.tot?Math.min(100,Math.round(100*run.done/run.tot)):0)+'%';
@@ -4250,14 +4267,14 @@ var READY=Promise.all([
     var L=team.filter(function(x){return S(x.s)});cbClose();
     if(sel>-1&&team[sel]&&S(team[sel].s)&&SPR.sel!==team[sel])SPR.id=baseId(team[sel].s);SPR.sel=sel>-1?team[sel]:null;
     if(!L.some(function(x){return baseId(x.s)===SPR.id}))SPR.id=L[0]?baseId(L[0].s):'';
-    box.textContent='';
+    var who=$('spo-who'),top=$('spo-now'),nb=$('spo-nat');box.textContent=who.textContent=top.textContent=nb.textContent='';
     if(!L.length){box.appendChild(el('p','calc-note','Aggiungi un Pokémon al team per cercare la sua spread.'));return}
-    var set=sprSet(),b=sprBox(false),who=el('div','spo-who');who.setAttribute('role','group');who.setAttribute('aria-label','Pokémon da ottimizzare');
-    L.forEach(function(x){var id=baseId(x.s),q=el('button');q.type='button';q.title=nameOf(x.s);q.setAttribute('aria-label',nameOf(x.s));q.setAttribute('aria-pressed',String(id===SPR.id));q.appendChild(sprById(x.s,''));q.onclick=function(){SPR.id=id;drawSpread()};who.appendChild(q)});
-    var top=el('div','spo-top'),me=el('div','spo-me'),nl=el('label','fld'),ns=el('select');
+    var set=sprSet(),b=sprBox(false);
+    L.forEach(function(x){var id=baseId(x.s),q=el('button');q.type='button';q.title=nameOf(x.s);q.setAttribute('aria-label',nameOf(x.s));q.setAttribute('aria-pressed',String(id===SPR.id));q.appendChild(sprById(x.s,''));q.onclick=function(){SPR.id=id;drawSpread();var f=who.querySelector('[aria-pressed="true"]');if(f)f.focus({preventScroll:true})};who.appendChild(q)});
+    var pic=el('div','spo-pic'),me=el('div','spo-me'),nl=el('label','fld'),ns=el('select');
     me.append(el('b','',nameOf(set.s)),el('small','',[set.item||'nessuno strumento',battleAb(set,S(set.s))].filter(Boolean).join(' · ')));
     [['best','Cerca la migliore'],['mine','La sua: '+set.nat]].concat(NAT[b.nat]?[[b.nat,b.nat]]:[]).forEach(function(o){var e=el('option','',o[1]);e.value=o[0];ns.appendChild(e)});
-    ns.value=b.nat;ns.onchange=function(){var B=sprBox(true);B.nat=ns.value;sprEdit(B)};nl.append(el('span','','Natura'),ns);top.append(me,sprNow(set),nl);box.append(who,top);mselect(ns);
+    ns.value=b.nat;ns.onchange=function(){var B=sprBox(true);B.nat=ns.value;sprEdit(B)};nl.append(el('span','','Natura'),ns);pic.appendChild(sprById(set.s,''));top.append(pic,me,sprNow(set));nb.appendChild(nl);mselect(ns);
     SPR_G.forEach(function(g){
       var sec=el('section','spo-g'),h=el('div','spo-gh'),t=el('div'),n=sprCount(b,g[0]),add=el('button','sq-add'),ls=el('div','mu-list');
       t.append(el('h3','',g[1]),el('small','',g[2]));add.type='button';add.append(el('span','plus','+'),el('span','',n>=SPR_MAX?'Massimo '+SPR_MAX+' calcoli':n?'Aggiungi un altro calcolo':'Aggiungi un calcolo'));add.setAttribute('aria-label',add.lastChild.textContent+': '+g[1]);add.disabled=!META||n>=SPR_MAX;add.onclick=function(){sprAdd(g[0])};
@@ -4411,16 +4428,16 @@ var READY=Promise.all([
     put.onclick=function(){var t=sprSet();if(!t)return;t.nat=r.nat;t.sp=r.sp.slice();sprSave(teams[active].id,SPR.id,R);drawEditor();changed()};
     ac.append(put,see,ms);o.appendChild(ac);
   }
-  /* --- «Ritocca i set», seconda scelta di «Ottimizzazione Matchup» (chiesta dall'utente il 29/12/2026): gli stessi 6 Pokémon con una mossa, uno strumento o una spread diversa.
+  /* --- «Ritocca i set», sezione tra «Ottimizza spread» e «Ottimizzazione Matchup» (chiesta dall'utente il 29/12/2026): gli stessi 6 Pokémon con una mossa, uno strumento o una spread diversa.
      1) tools/damage/tweaks.js trova i ritocchi che superano una soglia (KO, colpo retto, Velocità), un Pokémon per lavoro, nel worker dei danni;
      2) VGCAdvisor.tweak li gioca contro il team di adesso. «Da non toccare» qui non vale: riguarda chi esce dal team, non il suo set.
      TW.res[tid] = {sig, at, part, games, meta, ai, me:[id], opps:[{name, ids, pick, est:[1 se la spread è stimata]}], list:[{i, s, set (per l'editor), ch, gain, plus, minus, meta}], r (risultato di tweak)}.
      In localStorage, ultimi 5 team, fuori dal backup come le altre ricerche */
-  var TW={mode:'mon',res:{},pick:null},TW_KEY='vgc-tweaks-v1',TW_V=1,TW_MAX=18,TW_PER=3,TW_SHOW=6;
-  try{var w0=JSON.parse(localStorage.getItem(TW_KEY)||'{}');if(w0&&w0.v===TW_V){if(w0.mode==='set')TW.mode='set';Object.keys(w0.res||{}).forEach(function(k){var x=w0.res[k];if(x&&typeof x.sig==='string'&&Array.isArray(x.list)&&Array.isArray(x.opps)&&(x.part||x.r&&Array.isArray(x.r.tried)))TW.res[k]=x})}}catch(e){}
+  var TW={res:{},pick:null},TW_KEY='vgc-tweaks-v1',TW_V=1,TW_MAX=18,TW_PER=3,TW_SHOW=6;
+  try{var w0=JSON.parse(localStorage.getItem(TW_KEY)||'{}');if(w0&&w0.v===TW_V){Object.keys(w0.res||{}).forEach(function(k){var x=w0.res[k];if(x&&typeof x.sig==='string'&&Array.isArray(x.list)&&Array.isArray(x.opps)&&(x.part||x.r&&Array.isArray(x.r.tried)))TW.res[k]=x})}}catch(e){}
   function twKeep(){
     var ids=Object.keys(TW.res).sort(function(a,b){return TW.res[b].at-TW.res[a].at}).slice(0,5),r={};ids.forEach(function(k){r[k]=TW.res[k]});
-    try{localStorage.setItem(TW_KEY,JSON.stringify({v:TW_V,mode:TW.mode,res:r}))}catch(e){}
+    try{localStorage.setItem(TW_KEY,JSON.stringify({v:TW_V,res:r}))}catch(e){}
   }
   /* un set per il motore dei danni */
   function twMon(q){var s=S(q.s);return {s:s.id,item:q.item,ab:battleAb(q,s),ab0:q.ab,nat:NAT[q.nat]?q.nat:'Serious',sp:q.sp.slice(),mv:q.mv.filter(function(m){return !!mv(m)})}}
@@ -4448,8 +4465,8 @@ var READY=Promise.all([
     });
   }
   function twStart(){
-    var q=optReady();if(!q)return;
-    var tid=q.tid,T=clone(q.sets).filter(function(x){return S(x.s)}),run=OPT.run={tid:tid,name:tname||'Il mio team',w:[],k:1,of:3,phase:'Calcolo danni e Velocità',tot:T.length,done:0,unit:'Pokémon'};
+    var q=optReady(OCX.set);if(!q)return;
+    var tid=q.tid,T=clone(q.sets).filter(function(x){return S(x.s)}),run=OPT.run={c:OCX.set,tid:tid,name:tname||'Il mio team',w:[],k:1,of:3,phase:'Calcolo danni e Velocità',tot:T.length,done:0,unit:'Pokémon'};
     drawSaved();drawThreats();
     Promise.all([loadSets(),advLoad(),twLoad()]).then(function(){
       if(OPT.run!==run)return;
@@ -4511,7 +4528,7 @@ var READY=Promise.all([
     var pick=L.filter(function(q){return twId(q.x)===TW.pick})[0]||L[0],g=el('div','six-grid');
     /* i primi TW_SHOW, gli altri dietro un pulsante; quello aperto si vede sempre */
     var few=!TW.all&&L.length>TW_SHOW&&L.indexOf(pick)<TW_SHOW;(few?L.slice(0,TW_SHOW):L).forEach(function(q){g.appendChild(twSquare(R,q.x,q.t,q===pick))});w.appendChild(g);
-    if(few){var mo=el('button','btn tw-more','Altri '+(L.length-TW_SHOW)+' ritocchi');mo.type='button';mo.onclick=function(){TW.all=1;drawOpt();var z=document.querySelectorAll('#opt .opt-sq')[TW_SHOW];if(z)z.focus({preventScroll:true})};w.appendChild(mo)}
+    if(few){var mo=el('button','btn tw-more','Altri '+(L.length-TW_SHOW)+' ritocchi');mo.type='button';mo.onclick=function(){TW.all=1;drawOpt();var z=document.querySelectorAll('#twk .opt-sq')[TW_SHOW];if(z)z.focus({preventScroll:true})};w.appendChild(mo)}
     w.appendChild(twDetail(R,pick.x,pick.t,old,tried,tid));return w;
   }
   var TW_K={ok:'Promettente',maybe:'Segnale debole',no:'Incerto in partita'};
@@ -4542,7 +4559,7 @@ var READY=Promise.all([
     if(t){
       var kp=el('button','btn opt-keep'),has=!!ideaOf(tid,key),full=!has&&IDEA.t[tid]&&IDEA.t[tid].l.length>=IDEA_MAX;kp.type='button';kp.setAttribute('aria-pressed',String(has));kp.textContent=has?'Cambio tenuto':'Tieni il cambio';kp.disabled=!!full;
       kp.title=full?'Hai già '+IDEA_MAX+' cambi da provare: togline uno dalla «Squadra»':has?'Toglilo da «Cambi da provare»':'Lo ritrovi in «Cambi da provare», sotto la «Squadra»';
-      kp.onclick=function(){if(has)ideaDrop(tid,key);else twIdea(R,tid,x,t,key,tried&&tried.key===key?was:null);drawIdeas();drawOpt();var z=document.querySelector('#opt .opt-keep');if(z)z.focus({preventScroll:true})};
+      kp.onclick=function(){if(has)ideaDrop(tid,key);else twIdea(R,tid,x,t,key,tried&&tried.key===key?was:null);drawIdeas();drawOpt();var z=document.querySelector('#twk .opt-keep');if(z)z.focus({preventScroll:true})};
       hd.insertBefore(kp,b);if(full)tt.appendChild(el('span','st-msg',kp.title+'.'));
     }
     var f=twFacts(R,x);c.append(el('h5','','Cosa ottieni'),optTiles(f[0],'good'));if(f[1].length)c.append(el('h5','','Cosa perdi'),optTiles(f[1],'warn'));
@@ -4555,15 +4572,24 @@ var READY=Promise.all([
   }
   /* «Ottimizzazione Matchup»: scelta dei team, comandi e risultati */
   function drawOpt(){
-    var box=$('opt'),tid=teams[active].id,any=!!D&&optAll(tid).some(optCan),R=OPT.res[tid];box.textContent='';if(!D)return;
+    var tid=teams[active].id,any=!!D&&optAll(tid).some(optCan),R=OPT.res[tid];$('foe').textContent=$('opt').textContent=$('twk').textContent='';if(!D)return;
     if(any&&!SETS){loadSets().then(drawOpt);return} /* le spread servono per riconoscere i doppioni */
     if(R&&!window.VGCAdvisor&&!OPT.noAdv){advLoad().catch(function(){OPT.noAdv=1}).then(drawOpt);return} /* le schede ne leggono i nomi dei ruoli; senza, restano generiche */
-    var L=SETS?optList():[],lock=OPT.lock[tid]=OPT.lock[tid]||{},n=team.filter(function(q){return S(q.s)}).length,busy=simBusy(),h=el('div','card-head'),hw=el('div'),tw=TW.mode==='set';
-    hw.append(el('h2','','Ottimizzazione Matchup'),el('p','',tw?'Stessi Pokémon, set diverso: una mossa, uno strumento o gli EVs giusti contro i team scelti.':'Uno o due cambi di Pokémon contro i team che ti danno problemi.'));
+    foeCard(tid);optCard(OCX.set,tid,any);optCard(OCX.mon,tid,any);
+  }
+  function foeCard(tid){
+    var box=$('foe'),n=SETS?optList().length:0,h=el('div','card-head'),hw=el('div'),h2=el('h2','','Team da battere'),d=el('span','opt-dots');
+    for(var z=0;z<VGCA.maxOpp;z++)d.appendChild(el('i',z<n?'on':''));h2.append(d,el('small','',n+' su '+VGCA.maxOpp));
+    hw.append(h2,el('p','','Sceglili una volta: valgono per «Ritocca i set» e «Ottimizzazione Matchup».'));h.appendChild(hw);box.append(h,optSide(tid,optPicker(tid)));
+    if(FOE.msg){var m=el('p','calc-note stale',FOE.msg);m.setAttribute('role','status');box.appendChild(m)}
+  }
+  function optCard(c,tid,any){
+    var box=$(c.id),tw=c.tw,R=(tw?TW:OPT).res[tid],here=OPT.run&&OPT.run.c===c,L=SETS?optList():[],lock=OPT.lock[tid]=OPT.lock[tid]||{},n=team.filter(function(q){return S(q.s)}).length,busy=simBusy(),h=el('div','card-head'),hw=el('div');
+    hw.append(el('h2','',tw?'Ritocca i set':'Ottimizzazione Matchup'),el('p','',tw?'Stessi Pokémon, set diverso: una mossa, uno strumento o gli EVs giusti contro i team scelti.':'Uno o due cambi di Pokémon contro i team che ti danno problemi.'));
     var inf=el('details','info'),dd=el('div');inf.append(el('summary','','Come funziona'),dd);
     (tw?['Per ogni tuo Pokémon prova le mosse che può imparare, gli strumenti liberi e altre distribuzioni di EVs, e cerca ciò che supera una soglia che oggi manca: un KO sicuro, un KO anche dopo Intimidate, metà PS, un colpo retto da PS pieni, un avversario superato in Velocità. Mosse e strumenti vengono prima dai top team; «insolito» vuol dire che nessuno di loro li gioca su quel Pokémon.',
      'I danni sono calcolati contro le spread del team avversario. Se non sono pubblicate si usa la più giocata, e la scheda scrive «stimata». Contano strumenti, abilità, e il meteo o il terreno portati dai due Pokémon in campo; non contano Tailwind, boost e aiuti dei compagni. La precisione delle mosse non conta.',
-     '«Cosa perdi» dice anche i Pokémon più usati, dal 20% dei team in su. I ritocchi valgono anche per i Pokémon che in «Cambia Pokémon» hai segnato da non toccare: lì decidi chi resta nel team, qui cambia solo il set. La Megapietra non cambia mai, e chi è il solo a portare Tailwind, Trick Room, Aurora Veil o il redirect li tiene.',
+     '«Cosa perdi» dice anche i Pokémon più usati, dal 20% dei team in su. I ritocchi valgono anche per i Pokémon che in «Ottimizzazione Matchup» hai segnato da non toccare: lì decidi chi resta nel team, qui cambia solo il set. La Megapietra non cambia mai, e chi è il solo a portare Tailwind, Trick Room, Aurora Veil o il redirect li tiene.',
      'Poi le partite: i ritocchi giocano con Fast-Sim, i tre migliori con Deep-Sim contro il tuo team di adesso. Un ritocco sposta poco, spesso meno del margine di errore: «Incerto in partita» non vuol dire inutile, vuol dire che i calcoli lo consigliano ma le partite non lo dimostrano.',
      'Sono partite tra due IA, non tra giocatori, e valgono solo per i team scelti.']:['Legge i piani partita tuoi e dei team scelti e trova i problemi: chi chiude la partita per loro, cosa il tuo piano non toglie, quale Pokémon chiave ti cade presto. Poi cerca, tra i set dei top team, chi li risolve, chi lavora bene con i tuoi, chi porta un piano nuovo, un ruolo che ti manca o la resistenza a una debolezza comune. Chi può uscire lo decidono le partite: gioca il tuo team senza ciascun Pokémon non bloccato e tiene i tre di cui fa più a meno. Con due posti liberi o sbloccati prova anche le coppie che giocano insieme nei top team.',
      'I primi cambi che vedi sono stime. Le partite li mettono alla prova: prima tutti con Fast-Sim, con sempre più partite per chi resta, poi i tre migliori con Deep-Sim, contro il tuo team di adesso e su partite mai usate prima. Il numero scelto in «Partite di verifica» vale per ogni cambio e si divide tra gli avversari: 250 contro 5 team sono 50 partite contro ciascuno. Le stesse partite le gioca anche il tuo team, per il confronto: con 3 cambi il totale è 250 × 4 = 1000.',
@@ -4572,26 +4598,23 @@ var READY=Promise.all([
      'Il «Bilancio» dice che cosa guadagna e che cosa perde il team: ruoli, debolezze comuni e risposte ai Pokémon usati in almeno il 10% dei team. «Apre un buco» vuol dire che contro uno dei più usati, dal 20% in su, ti resta una sola risposta o nessuna: è un avviso, il cambio non viene scartato per questo.',
      'Sono partite tra due IA, non tra giocatori, e valgono solo per i team scelti. L’IA può usare i Pokémon di supporto peggio di te.']).forEach(function(t){dd.appendChild(el('p','',t))});
     h.append(hw,inf);box.appendChild(h);
-    var ms=el('div','seg opt-src tw-mode');ms.setAttribute('role','group');ms.setAttribute('aria-label','Che cosa cambiare');
-    [['mon','Cambia Pokémon'],['set','Ritocca i set']].forEach(function(q){var b=el('button','',q[1]);b.type='button';b.disabled=!!OPT.run;b.setAttribute('aria-pressed',String(TW.mode===q[0]));b.onclick=function(){if(TW.mode===q[0])return;TW.mode=q[0];OPT.msg='';twKeep();drawOpt();var f=document.querySelector('#opt .tw-mode [aria-pressed="true"]');if(f)f.focus({preventScroll:true})};ms.appendChild(b)});box.appendChild(ms);
     {
-      var hd=el('h3','opt-st','Team da battere');hd.appendChild(el('span','opt-dots'));for(var z=0;z<VGCA.maxOpp;z++)hd.lastChild.appendChild(el('i',z<L.length?'on':''));hd.appendChild(el('small','',L.length+' su '+VGCA.maxOpp));box.append(hd,optSide(tid,optPicker(tid)));
       if(any&&n>5&&!tw){
         var lk=el('div','opt-lock');lk.setAttribute('role','group');lk.setAttribute('aria-label','Pokémon da non toccare');box.appendChild(el('h3','opt-st','Da non toccare'));
-        team.forEach(function(q){var s=S(q.s);if(!s)return;var b=el('button','opt-pk');b.type='button';b.disabled=!!OPT.run;b.setAttribute('aria-pressed',String(!!lock[q.s]));b.title=full(s);b.setAttribute('aria-label',full(s));b.appendChild(sprById(q.s,''));b.onclick=function(){if(lock[q.s])delete lock[q.s];else lock[q.s]=1;OPT.msg='';drawOpt()};lk.appendChild(b)});
+        team.forEach(function(q){var s=S(q.s);if(!s)return;var b=el('button','opt-pk');b.type='button';b.disabled=!!OPT.run;b.setAttribute('aria-pressed',String(!!lock[q.s]));b.title=full(s);b.setAttribute('aria-label',full(s));b.appendChild(sprById(q.s,''));b.onclick=function(){if(lock[q.s])delete lock[q.s];else lock[q.s]=1;c.msg='';drawOpt()};lk.appendChild(b)});
         box.appendChild(lk);
       }
       if(any||OPT.run){
       var act=el('div','opt-act'),lb=el('label','sim-depth'),se=document.createElement('select');lb.append(el('span','','Partite di verifica'),se);
       [250,400,800].forEach(function(v){var o=el('option','',v+(tw?' per ritocco':' per cambio')+(L.length>1?' ('+Math.ceil(v/L.length)+' a matchup)':''));o.value=v;if(v===OPT.n)o.selected=true;se.appendChild(o)});se.disabled=!!OPT.run;se.onchange=function(){OPT.n=+se.value;optKeep()};
       var go=el('button','btn pri','Ottimizza');go.type='button';go.disabled=!!busy||!L.length||n<4;go.onclick=tw?twStart:optStart;act.append(lb,go);
-      if(OPT.run){var st=el('button','btn','Ferma');st.type='button';st.onclick=function(){optEnd('Ricerca fermata.')};act.appendChild(st)}
+      if(here){var st=el('button','btn','Ferma');st.type='button';st.onclick=function(){optEnd('Ricerca fermata.')};act.appendChild(st)}
       box.appendChild(act);mselect(se);
-      if(OPT.run){var pr=el('div','sim-prog'),tr=el('div','track'),sp=el('span'),tx=el('p');sp.id='opt-bar';tx.id='opt-txt';tr.appendChild(sp);pr.append(tr,tx);box.appendChild(pr);optProg()}
-      var why=OPT.msg||(OPT.run?'':busy?busyTxt():n<4?'Servono almeno 4 Pokémon con mosse.':'');if(why){var m=el('p','calc-note'+(OPT.msg?' stale':''),why);m.setAttribute('role','status');box.appendChild(m)}
+      if(here){var pr=el('div','sim-prog'),tr=el('div','track'),sp=el('span'),tx=el('p');sp.id='opt-bar';tx.id='opt-txt';tr.appendChild(sp);pr.append(tr,tx);box.appendChild(pr);optProg()}
+      var why=c.msg||(here?'':busy?busyTxt():n<4?'Servono almeno 4 Pokémon con mosse.':!L.length?'Scegli almeno un team in «Team da battere».':'');if(why){var m=el('p','calc-note'+(c.msg?' stale':''),why);m.setAttribute('role','status');box.appendChild(m)}
       }
     }
-    if(tw){if(TW.res[tid])box.appendChild(twRes(TW.res[tid],tid))}else if(R)box.appendChild(optRes(R,tid));
+    if(R)box.appendChild((tw?twRes:optRes)(R,tid));
   }
   /* frasi. mN / oN: nome Showdown di una specie -> id del mio team (col nuovo Pokémon) o dell'avversario */
   function optNames(R,o,set){var ids=R.me.concat(set?[set]:[]),a=namer(ids),b=namer(R.opps[o].ids);return {m:function(sp){return nameOf(a(sp))},o:function(sp){return nameOf(b(sp))}}}
@@ -4944,7 +4967,7 @@ var READY=Promise.all([
     active=i;team=teams[i].sets;tname=teams[i].name;showName();sel=-1;pasteLink=null;
     try{localStorage.setItem(LS_ACT,teams[i].id)}catch(e){}
     if($('io').open)$('io-text').value=exportTeam();
-    if(!OPT.run)OPT.msg='';
+    if(!OPT.run)FOE.msg=OCX.mon.msg=OCX.set.msg='';
     if(keepList){drawCards();drawEditor();drawWeak();drawAlerts();drawThreats();drawSaved();refreshBar();[].forEach.call(document.querySelectorAll('#team-list li'),function(li,k){li.setAttribute('aria-current',String(k===i))})}
     else renderTeam();
   }
